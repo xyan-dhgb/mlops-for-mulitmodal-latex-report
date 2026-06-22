@@ -1,0 +1,853 @@
+Để hiện thực hóa hai thành phần trên tạo thành một hệ thống hoàn chỉnh, đề tài đề xuất kiến trúc tổng quát được trình bày trong Hình \ref{fig:system-overview}. Kiến trúc này mô tả toàn bộ vòng đời của hệ thống, từ quá trình phát triển mô hình ở môi trường cục bộ, tự động hóa pipeline huấn luyện trên nền tảng đám mây, quản lý phiên bản mô hình thông qua Model Registry đến triển khai và cung cấp dịch vụ dự đoán cho người dùng cuối. Đồng thời, hệ thống tích hợp các thành phần CI/CD và Metadata Store nhằm hỗ trợ khả năng tái lập, theo dõi và quản lý vòng đời mô hình trong môi trường MLOps.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.37]{img/thesis-project-overview.png}
+\caption{Kiến trúc \ac{mlops} tổng quát của mô hình học sâu đa phương thức}
+\label{fig:system-overview}
+\end{figure}
+
+% ============================================================
+\section{Tổng quan mô hình}
+\label{sec:model_overview}
+% ============================================================
+
+Mô hình học sâu đa phương thức cho bài toán phân loại tổn thương da nhị phân (Benign/Malignant) trên bộ dữ liệu \ac{isic} 2024 được xây dựng thông qua các bước sau: thu thập dữ liệu, tiền xử lý dữ liệu, chia dữ liệu và xử lý mất cân bằng, xây dựng mô hình (hai nhánh xử lý hoạt động song song), huấn luyện, đánh giá, tích hợp \ac{xai} và giám sát sau triển khai. Kiến trúc được thiết kế nhằm khai thác đồng thời cả thông tin hình ảnh tổn thương da và dữ liệu lâm sàng của bệnh nhân, từ đó nâng cao khả năng chẩn đoán so với các phương pháp chỉ sử dụng một nguồn dữ liệu đơn lẻ.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.38]{img/multimodal-architecture.png}
+\caption{Tổng quan các bước xử lý của mô hình học sâu đa phương thức}
+\label{fig:multimodal_workflow}
+\end{figure}
+
+Hình~\ref{fig:multimodal_workflow} minh họa toàn bộ quy trình xây dựng mô hình học sâu đa phương thức được đề xuất. Quy trình bắt đầu từ việc tải dữ liệu từ Kaggle. Dữ liệu sau đó được trải qua giai đoạn tiền xử lý, trong đó ảnh được tăng cường chất lượng bằng các kỹ thuật như CLAHE và Gaussian Blur, còn dữ liệu bảng được làm sạch, mã hóa và chuẩn hóa.
+
+Tiếp theo, tập dữ liệu được phân chia theo tỷ lệ 64\%/16\%/20\% cho các tập huấn luyện, xác thực và kiểm thử bằng phương pháp stratified split nhằm duy trì tỷ lệ phân bố lớp. Do bộ dữ liệu có mức độ mất cân bằng cao giữa hai lớp Benign và Malignant, đề tài áp dụng cơ chế xử lý mất cân bằng dữ liệu trước khi huấn luyện để cải thiện khả năng nhận diện các mẫu ác tính.
+
+Mô hình được xây dựng theo kiến trúc đa phương thức gồm hai nhánh xử lý song song. Nhánh ảnh sử dụng EfficientNetB3, nhánh dữ liệu lâm sàng sử dụng mạng \ac{mlp}. Đặc trưng từ hai nhánh được kết hợp thông qua tầng Fusion Head để tạo thành biểu diễn đa phương thức thống nhất phục vụ cho quá trình phân loại.
+
+Quá trình huấn luyện được thực hiện theo hai giai đoạn. Ở giai đoạn đầu, phần backbone của EfficientNetB3 được đóng băng và mô hình được huấn luyện với hàm mất mát Focal Loss kết hợp kỹ thuật oversampling nhằm tập trung vào các mẫu khó học. Ở giai đoạn thứ hai, các lớp của backbone được mở khóa để thực hiện fine-tuning, giúp mô hình thích nghi tốt hơn với miền dữ liệu da liễu trong khi vẫn duy trì các đặc trưng đã học từ ImageNet.
+
+Sau khi hoàn tất huấn luyện, mô hình được đánh giá bằng các chỉ số như pAUC, AUC, Recall và F1-score. Ngưỡng phân loại tối ưu được xác định thông qua quá trình threshold tuning nhằm cân bằng giữa khả năng phát hiện ca ác tính và tỷ lệ cảnh báo sai. Để nâng cao tính minh bạch của hệ thống, đề tài tích hợp các kỹ thuật \ac{xai} nhằm giải thích cơ sở đưa ra dự đoán của mô hình.
+
+Bên cạnh đó, cơ chế giám sát Data Drift được xây dựng nhằm theo dõi sự thay đổi phân phối dữ liệu trước và sau quá trình huấn luyện.
+
+% ============================================================
+\section{Xây dựng mô hình Multimodal}
+\label{sec:multimodal_model}
+% ============================================================
+
+\subsection{Mô tả và phân tích dữ liệu}
+\label{subsec:dataset}
+
+Bộ dữ liệu \ac{isic} 2024 bao gồm các ảnh tổn thương da đã được gán nhãn chẩn đoán cùng với tập dữ liệu lâm sàng đi kèm. Dữ liệu ảnh được cung cấp dưới định dạng \ac{jpeg}, trong khi các thông tin bổ sung được lưu trữ trong tệp \ac{csv}.
+
+Bộ dữ liệu được xây dựng nhằm hỗ trợ các bài toán phát hiện và chẩn đoán ung thư da, cung cấp đồng thời cả thông tin trực quan từ ảnh da liễu và các đặc trưng lâm sàng của bệnh nhân. Sự kết hợp của hai nguồn dữ liệu này tạo điều kiện thuận lợi cho việc xây dựng các mô hình học sâu đa phương thức có khả năng khai thác thông tin toàn diện hơn so với các phương pháp chỉ sử dụng dữ liệu ảnh đơn lẻ. Bộ dữ liệu này chứa các thông tin chi tiết như sau:
+
+\begin{itemize}
+    \item \textbf{Ảnh da liễu}: 401.059 ảnh RGB độ phân giải $\approx$128$\times$128 px, lưu trong định dạng HDF5\textbf{ train-image.hdf5}. Mỗi ảnh là một crop vùng tổn thương được cắt tự động từ ảnh toàn thân 3D-\ac{tbp}.
+    
+    \item \textbf{Metadata lâm sàng}: File CSV \textbf{train-metadata.csv} với 55 đặc trưng, bao gồm các thông tin nhân khẩu học (tuổi, giới tính), vị trí giải phẫu, và hơn 30 chỉ số định lượng \ac{tbp} ký hiệu \textbf{tbp\_lv\_*} để đo đặc điểm màu sắc, hình dạng, độ tương phản và vị trí tổn thương trong không gian \ac{3d}. Bảng~\ref{tab:isic-common-columns} tóm tắt các nhóm thuộc tính chính trong bộ dữ liệu.
+    
+    \item \textbf{Nhãn nhị phân}: Cột target với 0 (Benign - lành tính) và 1 (Malignant - ác tính). Chỉ có 393 mẫu Malignant trong tổng số 401.059 mẫu (chiếm 0.098\%), tạo ra tỉ lệ mất cân bằng xấp xỉ 1019:1.
+\end{itemize}
+
+Hình~\ref{fig:data_distribution} minh họa sự mất cân bằng nghiêm trọng này: cột Benign (400.666 mẫu) gần như che khuất hoàn toàn cột Malignant (393 mẫu) trong biểu đồ phân phối. Biểu đồ phân bố tuổi cho thấy tổn thương Malignant xuất hiện chủ yếu ở độ tuổi 50–70, nhất quán với kiến thức lâm sàng về nguy cơ melanoma tăng theo tuổi.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{img/data_process.png}
+    \caption{Phân tích phân phối dữ liệu ISIC 2024 sau tiền xử lý.}
+    \label{fig:data_distribution}
+\end{figure}
+\textit{Trái}: Phân phối nhãn nhị phân thể hiện sự mất cân bằng nghiêm trọng - 400.666 mẫu Benign so với chỉ 393 mẫu Malignant (tỉ lệ 1019:1). \textit{Phải}: Phân phối độ tuổi theo nhãn, Malignant tập trung cao ở độ tuổi 50–70.
+
+\subsection{Tiền xử lý dữ liệu}
+\label{subsec:preprocessing}
+
+\subsubsection{Tiền xử lý ảnh da liễu}
+
+Ảnh da liễu thô từ hệ thống 3D-\ac{tbp} thường có chất lượng không đồng đều về độ sáng và tương phản do sự khác nhau giữa các vị trí giải phẫu và điều kiện chụp. Pipeline tiền xử lý gồm 4 bước được áp dụng tuần tự để chuẩn hóa ảnh trước khi đưa vào mạng EfficientNetB3:
+
+\begin{enumerate}
+    \item \textbf{\ac{clahe}}: Áp dụng trên kênh L của không gian màu LAB với clipLimit=2.0, tileGridSize=8$\times$8. CLAHE chia ảnh thành các vùng nhỏ và cân bằng histogram cục bộ, làm nổi bật biên tổn thương cục bộ mà không khuếch đại nhiễu toàn cục như histogram equalization truyền thống. Xử lý trên kênh L (độ sáng) giữ nguyên thông tin màu sắc lâm sàng quan trọng.
+
+    \item \textbf{Gaussian Blur} kernel 3$\times$3, $\sigma$=0: Làm mịn nhiễu hạt (grain noise) xuất hiện trong ảnh chụp độ phân giải thấp, tránh mô hình học artifact nhiễu thay vì đặc trưng tổn thương thực sự.
+
+    \item \textbf{Contrast Enhancement} nhân hệ số 1.2: Tăng cường tương phản tổng thể sau khi \ac{clahe} đã xử lý cục bộ, giúp tổn thương nổi bật hơn so với vùng da lành xung quanh khi quan sát bởi cả người và mô hình.
+
+    \item \textbf{Chuẩn hóa về} [0, 1] bằng phép chia cho 255: Đưa giá trị pixel về dải tương thích với trọng số pretrained ImageNet của EfficientNetB3. Chuẩn hóa này đảm bảo gradient không bị bùng nổ trong những lớp đầu khi fine-tune.
+\end{enumerate}
+
+Sau pipeline trên, ảnh được resize về 224$\times$224 px (kích thước mặc định của EfficientNetB3) và áp dụng Data Augmentation theo từng nhãn như mô tả ở Mục~\ref{subsec:augmentation}.
+
+\subsubsection{Tiền xử lý dữ liệu bảng}
+
+Dữ liệu metadata lâm sàng gồm 37 đặc trưng có nhiều vấn đề chất lượng điển hình của dữ liệu y tế thực tế: giá trị thiếu (missing values), outlier, và đặc trưng phân loại dạng chuỗi. Pipeline xử lý gồm 5 bước liên tiếp:
+
+\begin{enumerate}
+    \item \textbf{Chuẩn hóa tên cột}: Chuyển toàn bộ tên cột về chữ thường, thay khoảng trắng bằng dấu gạch dưới - đảm bảo nhất quán khi truy cập lập trình sau này.
+
+    \item \textbf{Median/Mode Imputer}: Điền giá trị thiếu bằng median (đặc trưng số) hoặc mode (đặc trưng phân loại). Median được ưu tiên hơn mean vì robust hơn với outlier trong dữ liệu y tế.
+
+    \item \textbf{IQR Clipping $\times$1.5}: Clip giá trị nằm ngoài khoảng $[Q_1 - 1.5 \cdot \text{IQR},\ Q_3 + 1.5 \cdot \text{IQR}]$ về ranh giới tương ứng, loại bỏ outlier cực đoan trong các chỉ số TBP mà không xóa bỏ mẫu.
+
+    \item \textbf{LabelEncoder}: Mã hóa 2 đặc trưng phân loại (giới tính, vị trí giải phẫu) thành số nguyên. Toàn bộ 35 đặc trưng số còn lại giữ nguyên giá trị.
+
+    \item \textbf{StandardScaler}: Chuẩn hóa về phân phối chuẩn ($\mu=0$, $\sigma=1$) để tất cả 37 đặc trưng có đóng góp gradient ngang bằng trong quá trình huấn luyện \ac{mlp}.
+\end{enumerate}
+
+Đầu ra cuối cùng là vector 37 chiều đã chuẩn hóa, sẵn sàng làm đầu vào cho nhánh MLP.
+
+\subsection{Phân chia dữ liệu và xử lý mất cân bằng}
+\label{subsec:dataloader}
+
+Sau tiền xử lý, dữ liệu trải qua ba bước quan trọng trước khi đưa vào huấn luyện: lấy mẫu làm việc, phân chia theo tầng, và xử lý mất cân bằng. Ba bước này tương ứng với khối \textbf{Dataloader and Imbalance Handling} trong sơ đồ Hình~\ref{fig:multimodal_workflow}.
+
+\subsubsection{Lấy mẫu tập làm việc}
+
+Toàn bộ 401.059 mẫu của \ac{isic} 2024 đòi hỏi tài nguyên tính toán vượt mức của thiết bị thực nghiệm (\ac{rtx} 4070 với 12 GB VRAM). Để đảm bảo tính toàn vẹn của dữ liệu hiếm trong khi giảm quy mô, chiến lược lấy mẫu được thiết kế như sau:
+
+\begin{itemize}
+    \item {Toàn bộ 393 ảnh Malignant được giữ lại hoàn toàn  không bỏ sót bất kỳ mẫu ác tính nào, tránh mất thông tin từ lớp thiểu số vốn đã rất hiếm.
+    
+    \item 10.000 ảnh Benign được chọn ngẫu nhiên (random seed cố định) để đảm bảo tái lập thực nghiệm.
+    
+    \item Tập làm việc: \textbf{10.393 mẫu}, tỉ lệ Malignant $\approx$3.8\% - vẫn mất cân bằng nhưng ở mức có thể xử lý.
+\end{itemize}
+
+\subsubsection{Phân chia dữ liệu theo tầng}
+
+Tập 10.393 mẫu được phân chia bằng \textit{stratified split} - đảm bảo tỉ lệ Malignant/Benign đồng đều trong cả 3 tập, tránh trường hợp tập Test vô tình chứa quá ít hoặc quá nhiều mẫu Malignant so với phân phối thực:
+
+\begin{itemize}
+    \item \textbf{Tập Train}: 64\% - 6.652 mẫu (252 Malignant + 6.400 Benign).
+    \item \textbf{Tập Validation}: 16\% - 1.663 mẫu (63 Malignant + 1.600 Benign).
+    \item \textbf{Tập Test}: 20\% - 2.078 mẫu (79 Malignant + 1.999 Benign). Tập này được tách hoàn toàn và không sử dụng trong bất kỳ bước huấn luyện hay điều chỉnh tham số nào.
+\end{itemize}
+
+\subsubsection{Xử lý mất cân bằng - Chiến lược 3 tầng}
+\label{subsec:imbalance}
+
+Với tỉ lệ mất cân bằng 1019:1 trong dữ liệu gốc, một biện pháp duy nhất không đủ hiệu quả. Hệ thống áp dụng chiến lược phối hợp 3 tầng độc lập, mỗi tầng giải quyết một khía cạnh khác nhau của vấn đề.
+
+\begin{table}[htbp]
+\centering
+\caption{Chiến lược xử lý mất cân bằng dữ liệu 3 tầng}
+\label{tab:imbalance}
+\setlength{\tabcolsep}{10pt}
+\begin{tabular}{|c|l|l|p{6.5cm}|}
+\hline
+\multicolumn{1}{|c|}{\textbf{Tầng}} &
+\multicolumn{1}{c|}{\textbf{Kỹ thuật}} &
+\multicolumn{1}{c|}{\textbf{Cấu hình}} &
+\multicolumn{1}{c|}{\textbf{Mục đích}} \\
+\hline
+1 & Oversampling & Malignant: 0.098\% $\to$ 25\% & Cân bằng phân phối trong tập Train \\
+2 & Class Weight động & $w_1 = (n_{\text{neg}}/n_{\text{pos}}) \times 1.2$ & Tăng gradient penalty lớp thiểu số \\
+3 & Focal Loss & $\gamma$=2.0, $\alpha$=0.75 & Tập trung học mẫu Malignant khó \\
+\hline
+\end{tabular}
+\end{table}
+
+\textbf{Tầng 1 - Oversampling trong Dataloader}: Trong mỗi epoch, Dataloader lấy mẫu lặp lại (with replacement) từ 252 mẫu Malignant để đưa tỉ lệ trong mỗi batch lên 25\%. Điều này đảm bảo mô hình nhìn thấy đủ mẫu ác tính trong mỗi cập nhật gradient, nhưng chỉ áp dụng cho tập Train - tập Validation và Test giữ nguyên phân phối gốc.
+
+\textbf{Tầng 2 - Class Weight động}: Trọng số hàm mất mát được tính theo công thức $w_1 = (n_{\text{neg}}/n_{\text{pos}}) \times 1.2$, trong đó hệ số 1.2 (thay vì 1.5 thông thường) được chọn có chủ đích. Thực nghiệm cho thấy kết hợp Oversampling + Focal Loss + Class Weight $\times$1.5 tạo ra \textit{triple-penalty}: mô hình bias quá mức về Malignant, Precision rất thấp và quá nhiều false alarm - không phù hợp lâm sàng. Hệ số $\times$1.2 cân bằng tốt hơn giữa Recall và Precision.
+
+\textbf{Tầng 3 - Focal Loss} (mô tả chi tiết ở Mục~\ref{subsec:focal_loss}): Giảm trọng số các mẫu Benign dễ phân loại ($p_t \to 1$), tập trung gradient cho mẫu Malignant khó.
+
+\textbf{Bổ sung - Data Augmentation mạnh hơn cho Malignant}:
+\label{subsec:augmentation}
+
+\begin{table}[htbp]
+\centering
+\caption{Cấu hình Data Augmentation theo lớp nhãn}
+\label{tab:augmentation}
+\setlength{\tabcolsep}{10pt}
+\begin{tabular}{|l|l|l|p{5.5cm}|}
+\hline
+\multicolumn{1}{|c|}{\textbf{Augmentation}} &
+\multicolumn{1}{c|}{\textbf{Benign}} &
+\multicolumn{1}{c|}{\textbf{Malignant (mạnh hơn)}} &
+\multicolumn{1}{c|}{\textbf{Mục tiêu}} \\
+\hline
+Rotation          & $\pm$15°         & $\pm$30°                & Tổn thương không có hướng cố định \\
+Flip ngang        & 50\%             & 50\%                    & Đối xứng trục ngang \\
+Flip dọc          & --               & 50\%                    & Đối xứng trục dọc \\
+Brightness        & 0.8–1.2$\times$  & 0.6–1.4$\times$         & Mô phỏng ánh sáng khác nhau \\
+Saturation        & --               & 0.7–1.3$\times$         & Thiết bị chụp khác nhau \\
+Contrast          & --               & 0.8–1.2$\times$         & Ảnh rõ/mờ khác nhau \\
+Random Crop       & --               & 85–100\% $\to$ resize   & Mô phỏng zoom, góc chụp \\
+\hline
+\end{tabular}
+\end{table}
+
+Augmentation mạnh hơn cho Malignant bổ sung thêm flip dọc, nhiễu màu (saturation, contrast) và biến dạng không gian (random crop), giúp mô hình học đặc trưng bất biến với điều kiện chụp - đặc biệt quan trọng khi chỉ có 252 ảnh Malignant gốc trong tập Train.
+
+Hiệu quả thực tế của chiến lược 3 tầng này được đánh giá và phân tích tại Mục~\ref{subsec:finding4}.
+
+\subsection{Kiến trúc và huấn luyện mô hình}
+\label{subsec:model_architecture}
+
+\subsubsection{Nhánh ảnh - EfficientNetB3}
+\label{subsec:efficientnet_branch}
+
+Nhánh ảnh sử dụng EfficientNetB3 \cite{tan2019efficientnet} làm backbone - kiến trúc được lựa chọn dựa trên ba tiêu chí: (1) hiệu quả tính toán (12M tham số so với ResNet50 với 25M), (2) kết quả tốt trên các bài toán phân loại ảnh y tế trong tài liệu, và (3) hỗ trợ pretrained weights từ ImageNet giúp tận dụng đặc trưng cấp thấp (cạnh, kết cấu) đã học sẵn \cite{tan2019efficientnet}.
+
+\begin{itemize}
+    \item \textbf{Đầu vào}: Ảnh da liễu 224$\times$224$\times$3 sau tiền xử lý và augmentation.
+    
+    \item \textbf{Backbone}: EfficientNetB3 với include\_top=False - bỏ lớp phân loại gốc của ImageNet, giữ lại toàn bộ phần trích xuất đặc trưng.
+    
+    \item \textbf{Head tùy chỉnh}: GlobalAveragePooling2D $\to$ BatchNormalization $\to$ Dense(256, ReLU) + Dropout(0.4) $\to$ Dense(128, ReLU) + Dropout(0.3).
+    
+    \item \textbf{Đầu ra}: Vector đặc trưng 128 chiều - $\mathbf{f}_{\text{img}} \in \mathbb{R}^{128}$.
+\end{itemize}
+
+GlobalAveragePooling thay vì Flatten giảm số tham số và tăng khả năng tổng quát hóa. BatchNormalization ổn định phân phối kích hoạt trước Dropout, giúp huấn luyện ổn định hơn.
+
+\subsubsection{Nhánh bảng - MLP}
+\label{subsec:mlp_branch}
+
+Nhánh bảng xử lý vector 37 đặc trưng lâm sàng thông qua MLP 3 lớp (lý thuyết tại Mục~\ref{subsec:mlp_theory}). Kiến trúc được thiết kế để học các quan hệ phi tuyến giữa đặc trưng nhân khẩu học và chỉ số TBP, đồng thời giữ đầu ra đủ nhỏ để Fusion Head không bị một modality chiếm ưu thế.
+
+\begin{itemize}
+    \item \textbf{Đầu vào}: Vector 37 chiều chuẩn hóa (35 đặc trưng số + 2 đặc trưng mã hóa phân loại).
+    \item \textbf{Kiến trúc}: Dense(128) $\to$ BatchNorm $\to$ Dropout(0.3) $\to$ Dense(64) $\to$ BatchNorm $\to$ Dropout(0.2) $\to$ Dense(32).
+    \item \textbf{Đầu ra}: Vector đặc trưng 32 chiều - $\mathbf{f}_{\text{tab}} \in \mathbb{R}^{32}$.
+\end{itemize}
+
+Tỉ lệ 128-D (ảnh) với 32-D (tabular) phản ánh độ phức tạp tương đối: ảnh chứa thông tin không gian phong phú hơn nên được biểu diễn trong không gian chiều cao hơn.
+
+\subsubsection{Fusion Head}
+\label{subsec:fusion_head}
+
+Sau khi hai nhánh trích xuất đặc trưng độc lập, Fusion Head thực hiện tích hợp thông tin theo chiến lược Concatenate (Intermediate Fusion, theo lý thuyết tại Mục~\ref{subsec:fusion_strategies}):
+
+\begin{align}
+    \mathbf{z} &= \text{Concatenate}\left([\mathbf{f}_{\text{img}},\ \mathbf{f}_{\text{tab}}]\right) \in \mathbb{R}^{160}
+\end{align}
+
+Vector hợp nhất 160 chiều sau đó được đưa qua mạng phân loại chuyên dụng:
+
+\begin{equation}
+    \hat{y} = \sigma\Big(\text{Dense}(1)\Big(\text{Dropout}(0.2)\big(\text{Dense}(64)\big(\text{Dense}(128)\big(\text{Dense}(256)(\mathbf{z})\big)\big)\big)\Big)\Big)
+\end{equation}
+
+Pipeline đầy đủ của Fusion Head:
+$$\mathbf{z}_{160} \xrightarrow{\text{Dense}(256)} \xrightarrow{\text{BN+Dropout}(0.4)} \xrightarrow{\text{Dense}(128)} \xrightarrow{\text{Dropout}(0.3)} \xrightarrow{\text{Dense}(64)} \xrightarrow{\text{Dropout}(0.2)} \xrightarrow{\text{Dense}(1,\ \sigma)} \hat{y}$$
+
+Xác suất đầu ra $\hat{y} \in [0, 1]$ đại diện cho xác suất tổn thương là Malignant. Ngưỡng quyết định $\theta^*$ không cố định ở 0.5 mà được tối ưu hóa qua Grid Search (Mục~\ref{sec:evaluation_method}). Kết quả so sánh hiệu năng giữa kiến trúc Multimodal này và 5 baseline đơn phương thức được phân tích tại Mục~\ref{sec:model_comparison}.
+
+\subsubsection{Hàm mất mát - Focal Loss}
+\label{subsec:focal_loss}
+
+Thay vì Binary Cross-Entropy (BCE) tiêu chuẩn, hệ thống sử dụng Focal Loss \cite{lin2017focal} - được thiết kế để giải quyết mất cân bằng lớp bằng cách điều chỉnh đóng góp của từng mẫu vào tổng mất mát.
+
+\begin{equation}
+    \mathcal{L}_{\text{FL}}(p_t) = -\alpha_t (1 - p_t)^{\gamma} \log(p_t)
+\end{equation}
+
+với các tham số:
+\begin{itemize}
+    \item $\gamma = 2.0$ (focusing parameter): Khi mô hình phân loại đúng với độ tin cậy cao ($p_t \to 1$), hệ số $(1-p_t)^\gamma \to 0$ - mẫu dễ (Benign thông thường) đóng góp rất ít vào gradient. Ngược lại, mẫu khó (Malignant bị nhầm) có $p_t \to 0$, hệ số tiệm cận 1, tập trung toàn bộ học.
+    \item $\alpha = 0.75$ (weighting factor cho lớp Malignant): Tăng trọng số tuyệt đối của lớp ác tính so với lành tính, bổ trợ cho $\gamma$ ở chiều cân bằng nhãn tổng thể.
+\end{itemize}
+
+So với \ac{bce}, Focal Loss với $\gamma=2$ giảm đóng góp của mẫu dễ xuống còn $\approx 0.01\times$ - hiệu quả tương đương với việc loại bỏ 99\% nhiễu gradient từ các mẫu Benign đơn giản, để mô hình tập trung vào các trường hợp ranh giới và Malignant khó.
+
+\subsubsection{Chiến lược huấn luyện hai pha}
+\label{sec:training}
+
+Huấn luyện trực tiếp toàn bộ mô hình (EfficientNetB3 + MLP + Fusion Head) từ đầu gây ra hiện tượng \textit{catastrophic forgetting}: gradient từ bài toán \ac{isic} 2024 nhanh chóng phá hủy trọng số pretrained ImageNet của backbone trước khi Fusion Head kịp học biểu diễn kết hợp. Chiến lược hai pha giải quyết vấn đề này theo thứ tự:
+
+\begin{enumerate}
+    \item \textbf{Phase 1 - Head Training}: Cố định (frozen) toàn bộ EfficientNetB3 backbone. Chỉ cập nhật trọng số của Fusion Head và MLP nhánh bảng. Mục tiêu là khởi tạo biểu diễn kết hợp ổn định trước khi mở backbone.
+    
+    \item \textbf{Phase 2 - Fine-tuning}: Mở đóng băng các layer cuối của EfficientNetB3 (từ layer 300 trở cuối, $\approx$85 layers) với learning rate nhỏ hơn 10$\times$, tinh chỉnh đặc trưng da liễu chuyên biệt trong khi giữ các layer đầu (đặc trưng cấp thấp chung) ít thay đổi.
+\end{enumerate}
+
+\textbf{Phase 1 - Head Training}:
+\begin{itemize}
+    \item \textbf{Optimizer}: Adam, Learning Rate = $10^{-3}$.
+    \item \textbf{Epochs}: 10 (với EarlyStopping patience = 5 trên \texttt{val\_auc}).
+    \item \textbf{Mục tiêu}: Fusion Head và MLP học nhanh nhờ backbone đã cung cấp đặc trưng ổn định từ ImageNet pretrained weights.
+\end{itemize}
+
+\textbf{Phase 2 - Fine-tuning}:
+\begin{itemize}
+    \item \textbf{Optimizer}: Adam, Learning Rate = $10^{-4}$ (giảm 10$\times$ để bảo vệ pretrained weights).
+    \item \textbf{Epochs}: 15 (tổng 25 epochs kể cả Phase 1).
+    \item \textbf{Unfreeze}: Từ layer 300 trở cuối của EfficientNetB3 ($\approx$85 trong tổng số $\approx$385 layers).
+    \item \textbf{Mục tiêu}: Tinh chỉnh đặc trưng da liễu chuyên biệt - Val Recall dự kiến cải thiện rõ rệt sau khi mở backbone, đặc biệt quan trọng cho mục tiêu lâm sàng phát hiện ca Malignant.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{So sánh chi tiết thông số Phase 1 và Phase 2}
+\label{tab:two_phase}
+\setlength{\tabcolsep}{10pt}
+\begin{tabular}{|l|p{5.5cm}|p{5.5cm}|}
+\hline
+\multicolumn{1}{|c|}{\textbf{Thông số}} &
+\multicolumn{1}{c|}{\textbf{Phase 1 - Head Training}} &
+\multicolumn{1}{c|}{\textbf{Phase 2 - Fine-tuning}} \\
+\hline
+Mục tiêu            & Ổn định Fusion Head \& MLP          & Chuyên biệt hóa backbone ISIC 2024 \\
+Trạng thái Backbone & Frozen hoàn toàn                    & Unfreeze từ layer 300 ($\approx$85 layers) \\
+Learning Rate       & $10^{-3}$ (Adam)                    & $10^{-4}$ (giảm 10$\times$) \\
+Epochs tối đa       & 10                                  & 15 \\
+EarlyStopping       & patience = 5 epochs                 & patience = 7 epochs \\
+Monitor metric      & \texttt{val\_auc} (maximize)        & \texttt{val\_auc} (maximize) \\
+ReduceLROnPlateau   & factor 0.5 sau 3 epochs             & factor 0.3 sau 3 epochs \\
+min\_lr             & $10^{-6}$                           & $10^{-7}$ \\
+\hline
+\end{tabular}
+\end{table}
+
+Đường cong Loss, AUC-ROC và Recall qua toàn bộ 25 epochs của cả hai pha được phân tích chi tiết tại Mục~\ref{sec:training_results}.
+
+\subsection{Đánh giá mô hình và Threshold Tuning}
+\label{sec:evaluation_method}
+
+Sau khi huấn luyện, mô hình được đánh giá trên tập Test 20\% (2.078 mẫu, chưa từng sử dụng trong bất kỳ bước nào trước đó). Bước đánh giá gồm hai phần: (1) đánh giá tổng thể bằng AUC-ROC và pAUC, và (2) tối ưu ngưỡng quyết định qua Grid Search.
+
+\textbf{Lý do cần Threshold Tuning}: Ngưỡng mặc định $\theta = 0.5$ thiên về cân bằng Precision/Recall và không phù hợp với dữ liệu mất cân bằng. Trong bài toán sàng lọc ung thư, ưu tiên lâm sàng là tối đa Recall (phát hiện ca Malignant) trong khi Precision chấp nhận ở mức thấp hơn (theo tiêu chí đánh giá tại Mục~\ref{subsec:other_metrics}).
+
+Grid Search quét $\theta \in [0.05, 0.95]$ với bước 0.01, tìm ngưỡng tối ưu $\theta^*$:
+
+\begin{equation}
+    \theta^* = \arg\max_{\theta \in [0.05, 0.95]} F1_{\text{Malignant}}(\theta) \quad \text{s.t.} \quad \text{Recall}(\theta) \geq 0.60
+\end{equation}
+
+Ràng buộc $\text{Recall} \geq 0.60$ đặt ra để đảm bảo ít nhất 60\% ca Malignant được phát hiện - mức tối thiểu chấp nhận được trong sàng lọc lâm sàng. Kết quả Grid Search, ngưỡng tối ưu tìm được và phân tích Precision-Recall Curve được trình bày đầy đủ tại Mục~\ref{subsec:threshold_tuning}.
+
+\subsection{Tích hợp XAI và giám sát Data Drift}
+\label{sec:xai_drift_method}
+
+\subsubsection{\ac{xai}}
+\label{sec:xai_method}
+
+Trong bối cảnh ứng dụng y tế, độ chính xác của mô hình là cần thiết nhưng chưa đủ: bác sĩ lâm sàng cần hiểu tại sao mô hình đưa ra một quyết định cụ thể để có thể tin tưởng và sử dụng trong thực hành. Hệ thống \ac{xai} được tích hợp song song cho cả hai nhánh - \ac{gradcam} cho nhánh ảnh và \ac{shap} cho nhánh bảng để cung cấp giải thích ở hai cấp độ khác nhau.
+
+\textbf{\ac{gradcam} cho nhánh ảnh}: \ac{gradcam} \cite{selvaraju2017gradcam} tạo bản đồ nhiệt (heatmap) trực quan hóa vùng ảnh mà EfficientNetB3 tập trung khi phân loại Malignant. Trong triển khai: gradient được tính tại lớp \texttt{top\_activation} của EfficientNetB3 qua \texttt{GradientTape} của TensorFlow. Heatmap sau đó được resize về kích thước ảnh gốc và overlay với $\alpha$=0.4, colormap JET (đỏ = quan trọng, xanh = ít quan trọng).
+
+\textbf{SHAP DeepExplainer cho nhánh bảng}: \ac{shap} \cite{lundberg2017shap} định lượng đóng góp của từng đặc trưng lâm sàng vào quyết định dự đoán, dựa trên lý thuyết trò chơi Shapley.
+
+\begin{equation}
+    \phi_i = \sum_{S \subseteq F \setminus \{i\}} \frac{|S|!\,(|F|-|S|-1)!}{|F|!} \left[f(S \cup \{i\}) - f(S)\right]
+\end{equation}
+
+$\phi_i$ là giá trị Shapley của đặc trưng $i$: đóng góp biên trung bình của $i$ khi được thêm vào mọi tập con $S$ có thể của các đặc trưng khác. Giá trị dương $\phi_i > 0$ nghĩa là đặc trưng $i$ \textit{tăng} xác suất Malignant so với dự đoán nền; âm thì ngược lại.
+
+Triển khai: \texttt{shap.DeepExplainer} được khởi tạo với 100 mẫu nền (background samples) chọn ngẫu nhiên từ tập Train. Đầu ra gồm:
+\begin{itemize}
+    \item \textbf{Waterfall Plot} (cấp mẫu): Giải thích từng ca bệnh, hiển thị đặc trưng nào đẩy dự đoán lên/xuống so với giá trị nền $E[f(X)]$.
+    \item \textbf{Bar Summary Plot} (top-10 toàn cục): Giá trị |SHAP| trung bình trên toàn tập, xếp hạng tầm quan trọng tổng thể của 37 đặc trưng.
+\end{itemize}
+
+Kết quả kiểm chứng tính tin cậy lâm sàng qua Grad-CAM và SHAP được phân tích tại Mục~\ref{sec:xai_results}.
+
+\subsubsection{Hệ thống giám sát Data Drift}
+\label{sec:drift_method}
+
+Khi phân phối dữ liệu thực tế khác xa phân phối dữ liệu huấn luyện, hiệu suất mô hình suy giảm mà không có cảnh báo rõ ràng - đây là hiện tượng \textit{data drift} \cite{sahiner2023datadrift}. Hệ thống giám sát drift được thiết kế theo 3 lớp độc lập dựa trên nền tảng lý thuyết tại Mục~\ref{sec:drift_theory}:
+
+\textbf{Lớp 1 - Feature Drift (Tabular)}: KS-test (Kolmogorov-Smirnov) và PSI (Population Stability Index) được tính song song trên 37 đặc trưng lâm sàng, so sánh phân phối tập baseline (Train) với tập current (Test/Production). Ngưỡng cảnh báo được định nghĩa như sau:
+\begin{itemize}
+    \item PSI $< 0.10$: \textbf{Ổn định} - không có dấu hiệu drift đáng kể;
+    \item PSI $\in (0.10,\,0.25]$: \textbf{Cảnh báo} - cần theo dõi chặt chẽ hơn;
+    \item PSI $> 0.25$: \textbf{Nguy hiểm} - cần tái huấn luyện mô hình ngay lập tức.
+\end{itemize}
+
+\textbf{Lớp 2 - Image Pixel Drift}: KS-test được áp dụng trên phân phối cường độ pixel từng kênh RGB, so sánh histogram pixel của tập ảnh baseline với batch ảnh mới nhằm phát hiện thay đổi về màu sắc, độ sáng hoặc tương phản do điều kiện chụp khác nhau. Để bổ sung cho phân tích pixel-level, hệ thống còn sử dụng \textbf{Embedding-based Drift Detection} - đánh giá drift ở không gian đặc trưng sâu hơn với chỉ số Maximum Mean Discrepancy (MMD).
+
+\textbf{Lớp 3 - Prediction Drift}: Lớp này theo dõi phân phối xác suất dự đoán $\hat{y}$ theo thời gian. Ba chỉ số được giám sát đồng thời:
+\begin{enumerate}
+    \item \textbf{Phân phối điểm số dự đoán} (KS-test): So sánh histogram $\hat{y}$ giữa tập huấn luyện và tập kiểm thử;
+    \item \textbf{Malignant Rate} ($\Delta$): Chênh lệch tỷ lệ dự đoán dương tính (ác tính) giữa hai tập;
+    \item \textbf{Model Uncertainty (Entropy)}: Entropy trung bình của phân phối dự đoán - giá trị cao cho thấy mô hình kém tự tin hơn.
+\end{enumerate}
+
+\section{Triển khai hạ tầng \ac{mlops}}
+
+\subsection{Xây dựng và quản hạ tầng dưới dạng mã}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.39]{img/git-workflow.png} 
+    \caption{Quy trình quản lý và khởi tạo hạ tầng dưới dạng mã}
+    \label{fig:iac-git-workflow}
+\end{figure}
+
+Hình~\ref{fig:iac-git-workflow} mô tả kế hoạch triển khai hạ tầng dưới dạng mã (\ac{iac}) sử dụng Terraform kết hợp với GitHub Actions. Quy trình được xây dựng nhằm tự động hóa các bước kiểm tra, đánh giá và triển khai hạ tầng trên nền tảng \ac{aws}, giúp giảm thiểu sai sót thủ công, tăng tính nhất quán và nâng cao khả năng quản lý thay đổi trong suốt vòng đời phát triển.
+
+Quy trình bắt đầu khi nhà phát triển đồng bộ mã nguồn từ nhánh DEV và tạo một nhánh tính năng (feature branch) để thực hiện các thay đổi. Sau khi hoàn thành, mã nguồn được đẩy lên GitHub và tạo Pull Request vào nhánh DEV. Hành động này kích hoạt workflow trên GitHub Actions để tiến hành kiểm tra mã nguồn hạ tầng (giai đoạn Build and Test Infrastructure as Code) trước khi cho phép hợp nhất thay đổi:
+\begin{itemize}
+    \item \textbf{Checkov:} Thực hiện phân tích tĩnh trên mã nguồn Terraform nhằm phát hiện các lỗ hổng bảo mật và cấu hình không phù hợp.
+
+    \item \textbf{Terraform Validate:} Kiểm tra tính hợp lệ của cú pháp, cấu trúc và các tham chiếu trong mã nguồn Terraform.
+
+    \item \textbf{Terraform Plan:} Phân tích trạng thái hạ tầng hiện tại và mã nguồn Terraform mới để tạo ra một kế hoạch triển khai chi tiết.
+
+    \item \textbf{Upload Plan to Amazon \ac{s3}:} Tập tin Terraform plan được lưu trữ trên Amazon \ac{s3} nhằm bảo đảm rằng bản plan đã được kiểm tra và phê duyệt trong quá trình Pull Request, sẽ chính là bản được sử dụng trong giai đoạn triển khai.
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/iac-ci-result.png} 
+    \caption{Kết quả của quy trình kiểm tra mã nguồn Terraform}
+    \label{fig:iac-ci-result}
+\end{figure}
+
+Khi Pull Request được chấp nhận và được hợp nhất vào nhánh DEV, nhà phát triển có thể kích hoạt thủ công pipeline triển khai. Trong giai đoạn Provision AWS Infrastructure, hệ thống sẽ:
+
+\begin{itemize}
+    \item \textbf{Verify:} Nhà phát triển thực hiện bước xác nhận cuối cùng trước khi triển khai nhằm bảo đảm rằng các thay đổi đã được kiểm tra và phê duyệt.
+
+    \item \textbf{Download Plan from Amazon \ac{s3}:} Hệ thống tải về tệp Terraform Plan đã được tạo và lưu trữ ở giai đoạn kiểm tra trước đó.
+
+    \item \textbf{Terraform Apply:} Thực thi tệp Terraform Plan đã tải về. Terraform sẽ tương tác với các dịch vụ AWS thông qua API để tạo mới, cập nhật hoặc xóa các tài nguyên cần thiết, đưa trạng thái hạ tầng thực tế về đúng trạng thái được mô tả trong mã nguồn Terraform.
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/iac-provision-result.png} 
+    \caption{Kết quả của triển khai hạ tầng dưới dạng mã}
+    \label{fig:iac-provision-result}
+\end{figure}
+
+Trong quá trình phát triển, kiểm thử hoặc khi môi trường không còn cần thiết, việc dọn dẹp tài nguyên để tối ưu chi phí là bắt buộc. Nhóm sinh viên đã thiết kế một pipeline riêng biệt để hủy hạ tầng một cách an toàn:
+\begin{itemize}
+    \item \textbf{Verify:} Yêu cầu nhà phát triển xác nhận rõ ràng trước khi thực hiện quá trình hủy hạ tầng.
+
+    \item \textbf{Terraform Plan Destroy:} Tạo một kế hoạch hủy hạ tầng, liệt kê chi tiết toàn bộ các tài nguyên sẽ bị xóa. 
+
+    \item \textbf{Terraform Destroy:} Thực hiện quá trình xóa các tài nguyên AWS được quản lý bởi Terraform dựa trên thông tin trong tệp trạng thái Terraform State. 
+\end{itemize}
+
+\begin{figure}[!t]
+    \centering
+    \includegraphics[scale=0.4]{img/iac-des-result.png} 
+    \caption{Kết quả của phá hủy hạ tầng dưới dạng mã}
+    \label{fig:iac-des-result}
+\end{figure}
+
+\newpage
+\subsection{Xây dựng hạ tầng EKS}
+
+Dựa trên sơ đồ~\ref{fig:eks-infrastructure}, đây là kiến trúc triển khai một cụm Kubernetes trên \ac{aws} theo mô hình \ac{multiaz} nhằm đảm bảo tính sẵn sàng, khả năng chịu lỗi và đảm bảo tính liên tục của dịch vụ. 
+
+\newpage
+\begin{figure}[t]
+    \centering
+    \includegraphics[scale=0.55]{img/eks-infrastructure.png} 
+    \caption{Kiến trúc của cụm EKS}
+    \label{fig:eks-infrastructure}
+\end{figure}
+
+Về phân vùng mạng, toàn bộ hạ tầng được triển khai trong một \ac{vpc} với dải địa chỉ mạng 10.0.0.0/16 (kết quả ở hình~\ref{fig:vpc-result}). \ac{vpc} được phân bố trên hai \ac{az} là ap-southeast-1a và ap-southeast-1b nhằm bảo đảm tính sẵn sàng cao và giảm thiểu ảnh hưởng khi một vùng gặp sự cố. Chia subnet thành 2 loại để hạn chế khả năng truy cập trực tiếp từ Internet đến các thành phần quan trọng của hệ thống. 
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[scale=0.4]{img/vpc-result.png} 
+    \caption{Kết quả tạo VPC và các subnet}
+    \label{fig:vpc-result}
+\end{figure}
+
+Mỗi public subnet được triển khai một \ac{nat} Gateway nhằm cung cấp khả năng truy cập Internet cho các tài nguyên nằm trong private subnet. Thông qua \ac{nat} Gateway, các Worker Node có thể thực hiện các tác vụ hoặc truy cập các dịch vụ AWS cần thiết mà không cần sử dụng địa chỉ \ac{ip} công khai. Kết quả triển khai ở hình~\ref{fig:nat}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[scale=0.4]{img/nat.png} 
+    \caption{Kết quả tạo \ac{nat} Gateway}
+    \label{fig:nat}
+\end{figure}
+
+\clearpage
+Bên cạnh đó, hệ thống sử dụng Bastion Host làm điểm truy cập quản trị tập trung. Nhóm sinh viên có thể kết nối đến Bastion Host thông qua giao thức \ac{ssh}, sau đó thực hiện các thao tác quản trị đối với các tài nguyên nằm trong private subnet. Các kết nối được kiểm soát bởi Security Group (kết quả ở hình~\ref{fig:security-groups} nhằm giới hạn truy cập theo các nguyên tắc đặc quyền tối thiểu mà nhóm lập ra. Kết quả triển khai ở hình~\ref{fig:bastion}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[scale=0.4]{img/bastion-host.png} 
+    \caption{Kết quả tạo Bastion Host}
+    \label{fig:bastion}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/security-groups.png} 
+    \caption{Kết quả tạo Security Groups}
+    \label{fig:security-groups}
+\end{figure}
+
+Sau khi hoàn thành cấu hình mạng, nhóm sinh viên tiến hành triển khai cụm Kubernetes thông qua dịch vụ \ac{eks} của \ac{aws}. Thành phần \ac{eks} Control Plane đóng vai trò điều phối toàn bộ hoạt động của cụm Kubernetes, bao gồm quản lý tài nguyên, lập lịch Pod và duy trì trạng thái mong muốn của hệ thống. Để tăng cường bảo mật, cụm EKS được cấu hình với:
+
+\begin{itemize}
+    \item endpoint\_public\_access = false
+    \item endpoint\_private\_access = true
+\end{itemize}
+
+Cấu hình này bảo đảm \ac{api} Server của Kubernetes chỉ có thể được truy cập từ bên trong \ac{vpc} thông qua Bastion Host.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/eks.png} 
+    \caption{Kết quả tạo cụm \ac{eks}}
+    \label{fig:eks}
+\end{figure}
+
+Hệ thống sử dụng \ac{oidc} Provider kết hợp với cơ chế \ac{irsa} để cấp quyền truy cập \ac{aws} cho các Pod Kubernetes. Thông qua \ac{irsa}, mỗi ứng dụng hoặc dịch vụ trong Kubernetes có thể được gán một \ac{iam} Role riêng biệt. Điều này cho phép các Pod truy cập trực tiếp đến các dịch vụ AWS không cần sử dụng quyền của toàn bộ Worker Node.
+
+Phần Data Plane của Kubernetes được triển khai thông qua \ac{eks} Managed Node Groups và được phân bố trên cả hai \ac{az} nhằm tăng khả năng chịu lỗi và bảo đảm tính liên tục của dịch vụ. Các Worker Node được chia thành ba nhóm chức năng riêng biệt (kết quả triển khai ở hình~\ref{fig:worker-node}):
+
+\begin{itemize}
+    \item \textbf{Infra Node Group}: Chạy các dịch vụ nền tảng như ArgoCD, Prometheus, Grafana, MLflow và KServe Controller.
+
+    \item \textbf{GPU Node Group}: Chuyên phục vụ các tác vụ huấn luyện mô hình học sâu yêu cầu tài nguyên \ac{gpu} NVIDIA.
+
+    \item \textbf{CPU Node Group}: Dành cho các tác vụ xử lý dữ liệu, suy luận mô hình hoặc huấn luyện các mô hình không yêu cầu GPU.
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/node-group.png} 
+    \caption{Kết quả tạo Worker Node của cụm \ac{eks}}
+    \label{fig:worker-node}
+\end{figure}
+
+Cuối cùng, hệ thống sử dụng các \ac{iam} Role riêng biệt cho \ac{eks} Control Plane và Worker Node nhằm thực hiện cơ chế phân quyền theo chức năng:
+
+\begin{itemize}
+    \item \textbf{\ac{eks} Cluster Role}: Cho phép \ac{eks} quản lý các tài nguyên AWS liên quan.
+
+    \item \textbf{Worker Node Role}: Cho phép các Worker Node truy cập sử dụng các tài nguyên \ac{aws} cần thiết.
+\end{itemize}
+
+\subsection{Tích hợp các ứng dụng nền tảng trên cụm EKS}
+\label{helm-bootstrap-app}
+
+\subsubsection{Xây dựng cơ chế Helm Bootstrap thông qua AWS Systems Manager}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.30]{img/SSM-Bastion_host.png} 
+    \caption{Kiến trúc Helm Bootstrap sử dụng AWS Systems Manager}
+    \label{fig:ssm}
+\end{figure}
+
+Nhằm đảm bảo quá trình khởi tạo các ứng dụng cần thiết trên cụm \ac{eks} được thực hiện tự động, bảo mật và không phụ thuộc vào truy cập \ac{ssh} trực tiếp, nhóm sinh viên đã triển khai cơ chế Helm Bootstrap thông qua AWS \ac{ssm} ở hình~\ref{fig:ssm}. Kiến trúc này cho phép nhóm kích hoạt một pipeline từ GitHub Actions, sau đó sử dụng \ac{ssm} để thiết lập kết nối bảo mật đến các máy chủ Bastion trong \ac{vpc}.
+
+Các Bastion Host được triển khai trong các public subnet thuộc nhiều \ac{az} nhằm tăng tính sẵn sàng của hệ thống. Thông qua \ac{ssm} Agent được cài đặt trên Bastion Host, pipeline có thể tạo các phiên \ac{ssm} Tunnel để thực thi các lệnh quản trị Kubernetes mà không cần mở cổng \ac{ssh} ra Internet. Từ Bastion Host, các lệnh Helm được sử dụng để tương tác với cụm \ac{eks} nằm hoàn toàn trong private subnet.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.36]{img/ssm-result.png} 
+    \caption{Kết quả sau khi chạy AWS Systems Manager}
+    \label{fig:ssm-result}
+\end{figure}
+
+\subsubsection{Triển khai các thành phần nền tảng 
+\ac{mlops}}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/helm-bootstrap-result.png} 
+    \caption{Kết quả triển khai các ứng dụng}
+    \label{fig:helm-bootstrap-result}
+\end{figure}
+
+Sau khi thiết lập thành công cơ chế Helm Bootstrap, nhóm tiến hành triển khai các thành phần nền tảng phục vụ vòng đời phát triển và vận hành mô hình học máy trên cụm \ac{eks}. Toàn bộ ứng dụng được đóng gói dưới dạng Helm Chart và được cài đặt tự động thông qua pipeline đã xây dựng.
+
+Hệ thống bao gồm các thành phần chính sau:
+
+\begin{itemize}
+    \item \textbf{ArgoCD}: Quản lý triển khai ứng dụng theo mô hình GitOps, đồng bộ trạng thái cụm Kubernetes với cấu hình được lưu trữ trên Git repository.
+    
+    \item \textbf{Argo Workflows}: Điều phối và thực thi các quy trình xử lý dữ liệu, huấn luyện mô hình và các tác vụ \ac{mlops} dưới dạng workflow.
+    
+    \item \textbf{MLflow}: Theo dõi thí nghiệm, quản lý tham số huấn luyện, lưu trữ mô hình và quản lý vòng đời mô hình học máy.
+    
+    \item \textbf{Prometheus}: Thu thập và lưu trữ các chỉ số giám sát từ Kubernetes và các ứng dụng trong hệ thống.
+    
+    \item \textbf{Grafana}: Trực quan hóa dữ liệu giám sát, hỗ trợ xây dựng các dashboard phục vụ vận hành.
+    
+    \item \textbf{cert-manager}: Tự động quản lý và gia hạn chứng chỉ TLS cho các dịch vụ trong cụm.
+    
+    \item \textbf{KServe}: Cung cấp nền tảng triển khai và phục vụ mô hình học máy trên Kubernetes.
+    
+    \item \textbf{Cloudflare Tunnel}: Cung cấp cơ chế truy cập an toàn từ bên ngoài vào các dịch vụ nội bộ.
+\end{itemize}
+
+Bên cạnh đó, MLflow được cấu hình sử dụng hai thành phần lưu trữ riêng biệt:
+
+\begin{itemize}
+    \item \textbf{Artifact Store}: Lưu trữ mô hình, tập tin huấn luyện được tạo ra trong quá trình thực nghiệm.
+    
+    \item \textbf{Backend Store}: Lưu trữ metadata của các thí nghiệm và thông tin quản lý mô hình.
+\end{itemize}
+
+Kết quả khi khởi động Helm bootstrap pipeline bằng GitHub Actions.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.35]{img/helm-bootstrap-pipeline-result.png} 
+    \caption{Kết quả khi chạy Helm bootstrap pipeline}
+    \label{fig:helm-bootstrap-pipeline-result}
+\end{figure}
+
+\newpage
+\subsection{Truy cập giao diện nội bộ của các ứng dụng trên cụm EKS}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.45]{img/cloudflare-eks.png} 
+    \caption{Cấu hình Cloudflare Tunnel triển khai trong cụm \ac{eks}}
+    \label{fig:cloudflare-eks}
+\end{figure}
+
+Trong hệ thống mà nhóm sinh viên đang triển khai, việc công khai các giao diện quản trị nội bộ như ArgoCD, MLflow, Grafana hay Argo Workflows ra ngoài Internet thường mang lại nhiều rủi ro về bảo mật. Để giải quyết bài toán bảo mật và tối ưu chi phí khi vận hành, nhóm đã ứng dụng giải pháp Cloudflare Tunnel. Giải pháp này cho phép kết nối các dịch vụ nội bộ bên trong cụm \ac{eks} ra môi trường Internet thông qua một đường hầm bảo mật mã hóa một chiều từ trong ra ngoài (outbound connection). Nhờ đó, cụm \ac{eks} không cần mở bất kỳ cổng inbound nào trên tường lửa hay cấp phát \ac{ip} public, giúp hệ thống miễn nhiễm hoàn toàn với các cuộc tấn công rà quét mạng.
+
+Dựa trên sơ đồ ở hình~\ref{fig:cloudflare-eks}, luồng mạng được thiết lập như sau:
+\begin{itemize}
+    \item \textbf{Tại Cloudflare Edge}: Một Tunnel có tên eks-tunnel được khởi tạo đóng vai trò như một gateway trung chuyển và phân giải tên miền.
+
+    \item \textbf{Tại cụm \ac{eks}}: Một Deployment có tên cloudflared-deployment được triển khai với tính sẵn sàng cao. Các Pod cloudflared này chạy ngầm và duy trì kết nối liên tục tới Cloudflare Edge thông qua Tunnel token.
+\end{itemize}
+
+Thay vì sử dụng Ingress Controller nội bộ phức tạp, việc định tuyến được cấu hình bằng một tập tin Ingress đặc biệt của Cloudflare và được áp dụng thông qua Helm Bootstrap pipeline ở giai đoạn~\ref{helm-bootstrap-app}. Khi người dùng truy cập vào các tên miền tùy chỉnh, Cloudflare sẽ định tuyến request qua đường hầm mạng tới các dịch vụ ClusterIP tương ứng bên trong \ac{eks} mà không cần đi ra ngoài mạng công cộng.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/cloudlflare-domain-dashboard.png} 
+    \caption{Danh sách các tên miền tương ứng giao diện nội bộ}
+    \label{fig:cloudlflare-domain-dashboard}
+\end{figure}
+
+\newpage
+Kết quả truy cập như sau:
+\begin{itemize}
+    \item Giao diện quản trị ArgoCD
+        \begin{figure}[htbp]
+            \centering
+            \includegraphics[scale=0.36]{img/argocd-ui.png} 
+            \caption{Giao diện của ArgoCD}
+            \label{fig:argocd-ui}
+        \end{figure}
+    \item Giao diện quản trị Argo Workflows
+        \begin{figure}[htbp]
+            \centering
+            \includegraphics[scale=0.36]{img/argo-workflows-ui.png} 
+            \caption{Giao diện của Argo Workflows}
+            \label{fig:argo-workflows-ui}
+        \end{figure}
+    \newpage    
+    \item Giao diện quản trị Grafana
+        \begin{figure}[htbp]
+            \centering
+            \includegraphics[scale=0.36]{img/grafana-ui.png} 
+            \caption{Giao diện của Grafana}
+            \label{fig:grafana-ui}
+        \end{figure}
+    \item Giao diện quản trị MLflow
+        \begin{figure}[htbp]
+            \centering
+            \includegraphics[scale=0.36]{img/mlflow-ui.png} 
+            \caption{Giao diện của MLflow}
+            \label{fig:mlflow-ui}
+        \end{figure}
+\end{itemize}
+
+
+\newpage
+\subsection{Tích hợp liên tục cho mã nguồn học sâu đa phương thức}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.36]{img/Multimodal-source-code-CI-pipeline.png} 
+    \caption{Tích hợp liên tục cho mã nguồn học sâu đa phương thức}
+    \label{fig:multimodal-ci}
+\end{figure}
+
+Quy trình tích hợp liên tục \ac{ci} được thiết kế nhằm tự động hóa toàn bộ các bước kiểm tra, đóng gói mã nguồn mô hình học sâu đa phương thức, đảm bảo mỗi thay đổi được đưa vào nhánh chính đều trải qua các lần kiểm soát chất lượng trước khi triển khai.
+
+Pipeline được kích hoạt tự động mỗi khi nhóm đẩy lên các thay đổi mới nhất của mã nguồn lên kho lưu trữ GitHub. Ở giai đoạn đầu, \textbf{Job 1} thực hiện phân tích tĩnh mã nguồn bằng hai công cụ là flake8 và mypy. Trong khi flake8 kiểm tra các vi phạm trong cách thiết kế lập trình thì mypy đảm nhận việc kiểm tra kiểu dữ liệu tĩnh.
+
+Tiếp theo, \textbf{Job 2} thực hiện Unit Test bằng pytest để xác minh tính đúng đắn của các thành phần quan trọng như hàm tiền xử lý dữ liệu, logic tổng hợp đặc trưng đa phương thức và các hàm tính toán chỉ số đánh giá. Chỉ khi vượt qua toàn bộ test case, pipeline mới tiến sang các bước tiếp theo.
+
+\textbf{Job 3} đảm bảo kết nối Amazon \ac{ecr} - một kho lưu trữ Docker image riêng tư trên AWS. \textbf{Job 4} sau đó thực thi theo chiến lược ma trận, song song hóa quá trình xây dựng Docker image và quét bảo mật. Image sau khi build được kiểm tra bằng công cụ quét lỗ hổng bảo mật để phát hiện các \ac{cve} trong các dependency của môi trường huấn luyện. Nếu không phát sinh vấn đề, image được đẩy lên \ac{ecr} và phiên bản image mới được cập nhật vào các file manifest Helm tại nơi lưu trữ mã nguồn của hạ tầng \ac{mlops}.
+
+Về mặt hạ tầng, ArgoCD liên tục theo dõi kho lưu trữ các tập tin Helm manifest và tự động đồng bộ trạng thái cụm \ac{eks} về đúng cấu hình được khai báo.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.36]{img/multimodal-ci.png} 
+    \caption{Tích hợp liên tục cho mã nguồn học sâu đa phương thức}
+    \label{fig:multimodal-ci-result}
+\end{figure}
+
+\newpage
+\subsection{Triển khai training pipeline trên Argo Workflows}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{img/multimodal-mlops-eks-pipeline.png}
+    \caption{Pipeline Argo Workflow trên cụm \ac{eks}}
+    \label{fig:multimodal-mlops-eks-pipeline}
+\end{figure}
+
+Sau khi quy trình \ac{ci} của mã nguồn học sâu đa phương thức hoàn tất và Docker image chứa toàn bộ môi trường huấn luyện được đẩy lên Amazon \ac{ecr}, Argo Workflows tiếp nhận image đó để thực thi pipeline huấn luyện mô hình học sâu đa phương thức trên cụm \ac{eks}. 
+
+Mỗi bước trong pipeline được ánh xạ thành một Pod Kubernetes độc lập (hình~\ref{fig:multimodal-mlops-eks-pipeline}), cho phép kiểm soát tài nguyên tính toán ở mức độ chi tiết và dễ dàng tái thực thi từng bước khi xảy ra lỗi mà không cần chạy lại toàn bộ quy trình. Log thực thi của tất cả các bước được ghi và lưu trữ trên Amazon \ac{s3} thông qua bucket có tên là kltn-argo-workflows-logs, phục vụ cho mục đích kiểm tra và gỡ lỗi về sau.
+
+Pipeline được bắt đầu bằng bước \textbf{Download data}, tải tập dữ liệu \ac{isic} 2024 từ nguồn lưu trữ về môi trường thực thi. Tiếp theo, hai bước tiền xử lý được thực hiện song song: \textbf{Preprocess CSV} xử lý dữ liệu dạng bảng trong khi \textbf{Preprocess Image} thực hiện các phép biến đổi trên ảnh nội soi da. Việc song song hóa hai luồng này rút ngắn đáng kể tổng thời gian tiền xử lý so với thực hiện tuần tự.
+
+Kết quả từ hai nhánh tiền xử lý được hợp nhất tại bước xây dựng bộ dữ liệu huấn luyện (\textit{Dataloader and Imbalance Handling}). Tại đây, hệ thống thực hiện việc phân chia tập train/val/test và áp dụng các kỹ thuật xử lý mất cân bằng dữ liệu nhằm giảm ảnh hưởng của sự chênh lệch số lượng mẫu giữa các lớp trong tập dữ liệu.
+
+Tiếp theo, luồng hoạt động tiến hành xây dựng hai thành phần của mô hình đa phương thức. Đối với dữ liệu dữ liệu bảng, một mạng \textbf{\ac{mlp}} được khởi tạo để trích xuất đặc trưng từ các thuộc tính dạng bảng. Đối với dữ liệu ảnh, mô hình \textbf{EfficientNet-B3} được sử dụng làm bộ trích xuất đặc trưng thị giác. Hai nhánh mô hình này được kết hợp trong giai đoạn huấn luyện nhằm tạo thành kiến trúc học sâu đa phương thức. 
+
+Sau khi cả hai nhánh sẵn sàng, bước \textbf{Train} tiến hành huấn luyện mô hình hợp nhất với cơ chế fusion đặc trưng từ hai luồng dữ liệu. Trong quá trình huấn luyện, các chỉ số đánh giá, siêu tham số và thông tin mô hình được ghi nhận tự động vào MLflow Tracking Server. 
+
+Sau khi hoàn thành huấn luyện, mô hình được đánh giá trên tập dữ liệu kiểm thử thông qua bước \textbf{Evaluate}. Cuối cùng, hệ thống thực hiện bước \textit{\ac{xai}} nhằm phân tích và trực quan hóa các yếu tố ảnh hưởng đến quyết định dự đoán của mô hình.
+
+Nhờ được triển khai dưới dạng Argo Workflow trên Kubernetes, toàn bộ quy trình có khả năng tái sử dụng, mở rộng và tự động hóa cao, đồng thời đảm bảo khả năng theo dõi thí nghiệm và quản lý mô hình.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/argo-workflows-resutlt.png}
+    \caption{Kết quả của quá trình chạy pipeline trên Argo Workflows}
+    \label{fig:argo-workflows-resutlt}
+\end{figure}
+
+\newpage
+\subsection{Quản lý và theo dõi thí nghiệm huấn luyện}
+Để hỗ trợ quản lý vòng đời mô hình học máy và tăng khả năng tái lập kết quả nghiên cứu, nhóm sinh viên đã tích hợp MLflow như một nền tảng theo dõi và quản lý các thí nghiệm huấn luyện. MLflow cho phép ghi nhận toàn bộ thông tin liên quan đến quá trình huấn luyện, bao gồm siêu tham số (hyperparameters), chỉ số đánh giá (metrics) và lịch sử thực thi của từng lần chạy. 
+
+Trong khóa luận, MLflow được triển khai trên cụm Amazon \ac{eks} và được tích hợp trực tiếp vào pipeline huấn luyện. Mỗi khi quy trình huấn luyện được kích hoạt từ Argo Workflows, các thông tin như kích thước ảnh đầu vào, số lượng mẫu huấn luyện, trọng số lớp, thời gian thực thi và các chỉ số đánh giá sẽ được tự động ghi nhận vào MLflow. Điều này giúp giảm thiểu thao tác thủ công, đồng thời đảm bảo tính nhất quán trong việc quản lý các thí nghiệm.
+
+Hình~\ref{fig:mlflow-exp} minh họa giao diện MLflow Tracking của hệ thống. Giao diện hiển thị danh sách các lần huấn luyện đã thực hiện cùng với các siêu tham số và chỉ số liên quan. Người dùng có thể truy cập từng lần chạy để xem chi tiết quá trình huấn luyện, kết quả đánh giá mô hình được sinh ra. Ví dụ, hình~\ref{fig:phase1-precision} cho thấy khi bấm vào một chỉ số cụ thể thì thông tin chi tiết sẽ hiện lên.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.5]{img/mlflow-exp.png}
+    \caption{Quản lý các thí nghiệm trên MLflow}
+    \label{fig:mlflow-exp}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.35]{img/phase1-precision.png}
+    \caption{Chỉ số precision của giai đoạn đầu tiên ở quy trình huấn luyện}
+    \label{fig:phase1-precision}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.35]{img/model-registry.png}
+    \caption{Kho lưu trữ model của MLflow}
+    \label{fig:model-registry}
+\end{figure}
+
+\newpage
+\subsection{Xây dựng dịch vụ suy luận mô hình bằng KServe Custom Predictor}
+
+Để đưa mô hình học sâu đa phương thức vào môi trường vận hành, nhóm xây dựng một dịch vụ suy luận tùy chỉnh dựa trên KServe Custom Predictor. 
+
+Dịch vụ được hiện thực bằng ngôn ngữ Python, trong đó lớp SkinPredictionModel kế thừa từ lớp cơ sở \textbf{kserve.Model} và ghi đè ba phương thức vòng đời: load(), preprocess() và predict(). Khi khởi tạo, dịch vụ tự động tải các đối tượng phục vụ suy luận từ Amazon \ac{s3} thông qua cơ chế \textbf{Storage Initializer} của KServe. 
+
+Khi khởi động, \textbf{load()} đọc ba artifact được KServe Storage Initializer mount sẵn từ \ac{s3} vào \textbf{/mnt/models}: trọng số mô hình .h5, bộ preprocessor encoders.pkl và ngưỡng phân loại tối ưu best-threshold.txt.
+
+Trong \textbf{preprocess()}, ảnh đầu vào được giải mã và đưa qua pipeline tiền xử lý giống hệt giai đoạn huấn luyện và dữ liệu bảng được mã hóa, điền khuyết và chuẩn hóa bằng các transformer đã tích hợp sẵn trong \textbf{encoders.pkl}. Phương thức \textbf{predict()} sau đó chạy suy luận, áp dụng ngưỡng tối ưu thay vì 0.5 mặc định, và trả về kết quả kèm bản đồ nhiệt \ac{gradcam} nếu kích hoạt \ac{xai}.
+
+Dịch vụ suy luận giao tiếp với bên ngoài tuân theo \textbf{KServe V1 Protocol} - một chuẩn \ac{http}/\ac{json} được KServe định nghĩa sẵn, giúp dịch vụ tương thích với các client không phụ thuộc vào framework mô hình cụ thể. Người dùng nhập request được gửi đến endpoint \textbf{POST /v1/models/skin-prediction:predict} với payload chứa đồng thời ảnh nội soi da dưới dạng base64 và thông tin lâm sàng dạng JSON. Response trả về nhãn phân loại, xác suất dự đoán, thời gian suy luận và tùy chọn bản đồ nhiệt \ac{gradcam}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[scale=0.66]{img/api-syntax.png}
+    \caption{Endpoint của dịch vụ suy luận mô hình}
+    \label{fig:api-syntax}
+\end{figure}
+
+\newpage
+\subsection{Xây dựng quy trình tích hợp và triển khai liên tục cho dịch vụ suy luận}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.38]{img/serving-cicd-pipeline.png}
+    \caption{Mô hình tích hợp và triển khai liên tục cho dịch vụ suy luận}
+    \label{fig:serving-cicd-pipeline}
+\end{figure}
+
+Sau khi hoàn thiện dịch vụ suy luận mô hình bằng KServe Custom Predictor, nhóm tiến hành xây dựng quy trình \ac{cicd} nhằm tự động hóa quá trình triển khai phiên bản mới của dịch vụ lên môi trường Kubernetes. Quy trình được thiết kế dựa trên nguyên tắc GitOps, kết hợp giữa GitHub Actions, Amazon \ac{ecr}, ArgoCD và KServe để đảm bảo tính nhất quán, khả năng truy vết và giảm thiểu các thao tác triển khai thủ công.
+
+Quá trình bắt đầu khi nhóm sinh viên cập nhật mã nguồn của dịch vụ suy luận và đẩy các thay đổi lên kho mã nguồn GitHub. Sau khi Pull Request được tạo, rà soát mã nguồn và hợp nhất vào nhánh chính, GitHub Actions sẽ tự động kích hoạt pipeline \ac{ci}. Trong giai đoạn đầu tiên, mã nguồn của KServe Custom Predictor được đóng gói thành Docker Image và đẩy lên Amazon \ac{ecr}. 
+
+Sau khi image mới được tạo thành công, pipeline chuyển sang giai đoạn cập nhật cấu hình triển khai. Tại bước này, GitHub Actions tự động thay image tag trong tệp khai báo \textbf{InferenceService} của KServe. Thay vì triển khai trực tiếp lên cụm Kubernetes, toàn bộ trạng thái mong muốn của hệ thống được quản lý dưới dạng mã nguồn, cho phép dễ dàng kiểm soát lịch sử thay đổi, thực hiện kiểm thử và khôi phục khi cần thiết.
+
+ArgoCD tự động đồng bộ trạng thái mong muốn xuống cụm Amazon \ac{eks}. KServe Controller sau đó tiếp nhận tài nguyên \textbf{InferenceService} và thực hiện tạo các thành phần cần thiết bao gồm Service, Deployment và Pod  theo chế độ \textbf{RawDeployment} phục vụ suy luận mô hình.
+
+Khi Pod predictor khởi động, container \textbf{storage-initializer} chạy trước như một init container, tải các artifact mô hình từ S3 bucket về thư mục \textbf{/mnt/models} trước khi container serving chính bắt đầu nhận yêu cầu. Luồng dữ liệu từ \ac{s3} vào Pod diễn ra hoàn toàn tự động theo cấu hình \textbf{storageUri} trong manifest, không cần can thiệp thủ công.
+
+Sau khi quá trình đồng bộ hoàn tất, dịch vụ suy luận được cung cấp thông qua endpoint của KServe và sẵn sàng phục vụ các yêu cầu từ người dùng. Nhóm sinh viên sử dụng công cụ kiểm thử \ac{api} để gửi dữ liệu đầu vào và nhận kết quả dự đoán từ mô hình.
+
+\subsection{Phát triển hệ thống giám sát và trực quan hóa dữ liệu}
+
+Trong môi trường \ac{mlops}, việc giám sát không chỉ dừng lại ở quá trình huấn luyện hay triển khai mô hình mà còn phải quan sát đồng thời nhiều lớp hệ thống khác nhau, từ trạng thái vật lý của cụm Kubernetes, tính khả dụng của các dịch vụ ứng dụng, tiến trình và chi phí của vòng huấn luyện, cho đến chất lượng của quy trình \ac{cicd} của hạ tầng. Một sự cố xuất hiện ở bất kỳ tầng nào đều có thể ảnh hưởng trực tiếp đến tính ổn định của hệ thống. Vì vậy, nhóm đã xây dựng hệ thống giám sát tập trung dựa trên Prometheus và Grafana nhằm cung cấp khả năng quan sát toàn diện cho nền tảng \ac{mlops}.
+
+Việc thu thập dữ liệu được thực hiện tự động bằng các tài nguyên \textbf{ServiceMonitor} và \textbf{PodMonitor}, cho phép Prometheus phát hiện và lấy dữ liệu từ các \textbf{exporter} mà không cần cấu hình thủ công trên từng dịch vụ. Các nguồn dữ liệu bao gồm \textbf{kube-state-metrics} và \textbf{cAdvisor} phục vụ giám sát Kubernetes, \textbf{NVIDIA DCGM Exporter} cung cấp thông tin phần cứng \ac{gpu}, \textbf{Argo Workflows Controller} theo dõi các pipeline huấn luyện, \ac{ml} Pod cung cấp các chỉ số liên quan đến quá trình học máy và một số \textbf{custom exporter} phục vụ giám sát quy trình triển khai hạ tầng. Hệ thống được triển khai như hình~\ref{fig:monitoring-and-visualizing}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.39]{img/monitoring-and-visualizing.png}
+    \caption{Hệ thống giám sát và theo dõi tài nguyên}
+    \label{fig:monitoring-and-visualizing}
+\end{figure}
+
+\newpage
+Để đáp ứng nhu cầu quan sát tài nguyên và phát hiện sự cố, nhóm đã tổ chức hệ thống thành bốn dashboard chuyên biệt. Dashboard đầu tiên (hình~\ref{fig:eks-overview}) tập trung vào tình trạng của cụm Amazon \ac{eks}, cung cấp góc nhìn tổng quan về mức sử dụng tài nguyên và trạng thái hoạt động của các node. Các chỉ số như \ac{cpu}, bộ nhớ và dung lượng lưu trữ tạm thời được theo dõi liên tục nhằm phát hiện sớm các nguy cơ ảnh hưởng đến khả năng vận hành của cụm.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.37]{img/eks-overview.png}
+    \caption{Hệ thống giám sát tổng quan của cụm \ac{eks}}
+    \label{fig:eks-overview}
+\end{figure}
+
+\newpage
+Dashboard thứ hai (hình~\ref{fig:workload-health}) tập trung vào tầng ứng dụng đang chạy trên Kubernetes. Tại đây, người vận hành có thể theo dõi số lượng Pod đang hoạt động, mức tiêu thụ tài nguyên của từng dịch vụ cũng như các hiện tượng bất thường như Pod khởi động lại liên tục hoặc Deployment không đạt trạng thái mong muốn.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.37]{img/workload-health.png}
+    \caption{Hệ thống giám sát workload của cụm \ac{eks}}
+    \label{fig:workload-health}
+\end{figure}
+
+Dashboard thứ ba (hình~\ref{fig:mlops-metrics}) phục vụ trực tiếp cho quá trình huấn luyện và quản lý mô hình học máy. Đây là khu vực giám sát trọng điểm của hệ thống, cung cấp thông tin về trạng thái thực thi của các Argo Workflow, hiệu năng sử dụng \ac{gpu}, mức tiêu thụ bộ nhớ đồ họa, các chỉ số huấn luyện như Training Loss, Validation Loss và AUC, cùng với hiệu năng của quá trình nạp dữ liệu. Nhờ đó, nhóm có thể đánh giá chất lượng huấn luyện theo thời gian thực.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.37]{img/mlops-metrics.png}
+    \caption{Hệ thống giám sát quá trình huấn luyện}
+    \label{fig:mlops-metrics}
+\end{figure}
+
+\newpage
+Dashboard cuối cùng (hình~\ref{fig:terraform-metrics}) được xây dựng nhằm theo dõi chất lượng của quy trình triển khai hạ tầng. Dữ liệu được thu thập từ các pipeline tự động hóa và các công cụ kiểm tra cấu hình hạ tầng, cho phép đánh giá tỷ lệ triển khai thành công, thời gian phát hành phiên bản mới cũng như các rủi ro bảo mật được phát hiện trong mã hạ tầng. 
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.37]{img/terraform-metrics.png}
+    \caption{Hệ thống giám sát chất lượng triển khai hạ tầng}
+    \label{fig:terraform-metrics}
+\end{figure}
+
+Ngoài ra, hình~\ref{fig:alert-email} minh họa email cảnh báo được gửi từ Amazon \ac{sns} khi hệ thống giám sát trên cụm \ac{eks} phát hiện sự cố. Trong trường hợp này, Prometheus phát hiện deployment \textbf{skin-prediction-predictor} trong namespace \textbf{model-serving} có các replica không khả dụng liên tục trong hơn 10 phút, kích hoạt cảnh báo \textbf{EKSDeploymentReplicasUnavailable} với mức độ nghiêm trọng. Amazon \ac{sns} sau đó gửi email thông báo đến người quản trị, cung cấp đầy đủ thông tin như tên deployment, namespace, mức độ cảnh báo và liên kết đến Prometheus để hỗ trợ kiểm tra nguyên nhân và thực hiện khắc phục kịp thời, đảm bảo tính sẵn sàng của ứng dụng trên cụm EKS.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[scale=0.37]{img/alert-email.png}
+    \caption{Email gửi cảnh báo khi hệ thống có vấn đề}
+    \label{fig:alert-email}
+\end{figure}

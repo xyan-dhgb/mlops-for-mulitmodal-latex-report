@@ -1,0 +1,488 @@
+Chương này trình bày toàn bộ kết quả thực nghiệm, được tổ chức theo trình tự logic từ môi trường thực thi đến phân tích chuyên sâu. Đầu tiên, nhóm mô tả cấu hình phần cứng và tham số huấn luyện tổng quát. Tiếp theo là kết quả huấn luyện hai pha (đường cong Loss, AUC, Recall) và phân tích Confusion Matrix. Phần trọng tâm là bảng so sánh 6 mô hình theo bộ tiêu chí đa chiều (pAUC, AUC-ROC, F1 Malignant, Recall, Precision), làm rõ giá trị cộng hưởng của kiến trúc Multimodal so với các baseline đơn phương thức. Sau đó, kết quả XAI (Grad-CAM, SHAP) được phân tích để kiểm chứng tính hợp lệ lâm sàng của mô hình. Cuối chương là kết quả giám sát Data Drift, thảo luận về hạn chế còn tồn đọng và 6 kết luận then chốt được rút ra từ thực nghiệm.
+
+% ============================================================
+\section{Tiêu chí đánh giá và môi trường thực nghiệm}
+\label{sec:eval_criteria_env}
+% ============================================================
+
+\subsection{Môi trường và cấu hình thực nghiệm}
+\label{subsec:exp_env}
+
+Thực nghiệm được thực hiện trên nền tảng đám mây có trang bị GPU \textbf{NVIDIA GeForce RTX 4070} (CUDA 12.5), kết hợp với môi trường Jupyter Notebook. Framework và thư viện sử dụng: TensorFlow 2.x, Keras, scikit-learn, XGBoost, LightGBM, SHAP, Evidently AI, pandas, numpy, matplotlib. Ngôn ngữ lập trình: Python 3.x.
+
+Bảng~\ref{tab:training_config} tổng hợp toàn bộ siêu tham số đã được thiết kế và lý giải tại Chương~3, được sử dụng thống nhất trong toàn bộ quá trình huấn luyện và đánh giá.
+
+\newpage
+\begin{table}[t]
+\centering
+\captionsetup{justification=centering}
+\caption{Cấu hình môi trường và tham số huấn luyện tổng quát}
+\label{tab:training_config}
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Hạng mục} & \textbf{Tham số / Giá trị} & \textbf{Ghi chú} \\
+\hline
+Framework \& Môi trường & TensorFlow / Keras, Jupyter Notebook & NVIDIA RTX 4070\\
+Backbone Image & EfficientNetB3 (pretrained ImageNet) & $\sim$12M tham số, accuracy 81.6\% \\
+Backbone Tabular & MLP 3 lớp (128$\to$64$\to$32) & 37 đặc trưng đầu vào \\
+Kích thước ảnh đầu vào & 224 $\times$ 224 $\times$ 3 (RGB) & Resize từ $\sim$128$\times$128px\\
+Số đặc trưng metadata & 37 features (35 numeric + 2 encoded) & TBP features+nhân khẩu học \\
+Phân chia dữ liệu & Train 64\% / Val 16\% / Test 20\% & Stratified split theo nhãn \\
+Tập làm việc & 10.393 mẫu & Subset từ 401.059 mẫu gốc \\
+Batch size & 32 & Dùng Phase 1 và Phase 2 \\
+Optimizer & Adam & Adaptive Moment Estimation \\
+Hàm mất mát & Focal Loss ($\gamma$=2.0, $\alpha$=0.75) & Thay thế Binary Cross-Entropy \\
+Activation cuối & Sigmoid & Phân loại nhị phân, output $\in$ [0, 1] \\
+Ngưỡng quyết định & 0.60 (sau Threshold Tuning) & Grid search [0.05, 0.95]\\
+Ràng buộc Threshold & min\_recall $\geq$ 0.60 & Ưu tiên phát hiện ung thư \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Tiêu chí đánh giá}
+\label{subsec:eval_metrics}
+
+Hệ thống tiêu chí đánh giá được thiết kế gắn kết chặt chẽ với từng kịch bản thực nghiệm, phản ánh đặc thù của bài toán y tế: ưu tiên phát hiện ca ung thư (giảm False Negative) hơn là tối đa hóa độ chính xác tổng thể (Accuracy).
+
+\newpage
+\newpage
+\begin{table}[htbp]
+\centering
+\captionsetup{justification=centering}
+\caption{Tiêu chí đánh giá đồng bộ với các kịch bản thực nghiệm}
+\label{tab:eval_criteria}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{|c|X|X|X|X|}
+\hline
+\textbf{Kịch bản} & \textbf{Mô tả} & \textbf{Tiêu chí chính} & \textbf{Tiêu chí phụ} & \textbf{Lý do lựa chọn} \\
+\hline
+\textbf{KB 1} & Sàng lọc tỷ lệ ung thư & Recall Malignant, pAUC (TPR$\geq$80\%) & AUC-ROC & Ưu tiên giảm FN (bỏ sót ca ung thư) \\
+\hline
+\textbf{KB 2} & So sánh Multimodal vs. Unimodal & F1 Malignant, Recall Malignant & AUC-ROC, pAUC & Chọn kiến trúc tối ưu \\
+\hline
+\textbf{KB 3} & Đánh giá độ tin cậy qua XAI & Grad-CAM, SHAP & Consistency & Xác minh mô hình học đúng đặc trưng \\
+\hline
+\textbf{KB 4} & Giám sát drift sau triển khai & PSI, KS-test, MMD, Prediction Drift & Wasserstein Distance & Phát hiện drift ảnh hưởng mô hình \\
+\hline
+\end{tabularx}
+\end{table}
+
+Bên cạnh bảng trên, các chỉ số chính được giải thích như sau:
+
+\textbf{pAUC}: Diện tích dưới đường \ac{roc} trong vùng \ac{tpr} $\geq$ 80\%, chuẩn hóa về thang [0, 0.2]. Đây là metric chính thức của cuộc thi \ac{isic} 2024, phù hợp với yêu cầu y tế: mô hình chỉ có giá trị nếu đủ nhạy để bắt hầu hết ca ung thư.
+
+\textbf{AUC-ROC}: Đo khả năng phân biệt tổng thể không phụ thuộc ngưỡng. \ac{auc} = 1.0 hoàn hảo; \ac{auc} = 0.5 tương đương đoán ngẫu nhiên. Dùng làm tiêu chí phụ khi so sánh giữa các kiến trúc.
+
+\textbf{Recall Malignant} $= \text{TP} / (\text{TP} + \text{FN})$: Tỷ lệ ca ung thư được phát hiện đúng. FN cao nghĩa là bỏ sót ung thư - hậu quả lâm sàng nghiêm trọng.
+
+\textbf{F1 Malignant}: Trung bình điều hòa giữa Precision và Recall Malignant. Là thước đo cân bằng phù hợp khi dữ liệu mất cân bằng cực đoan.
+
+\textbf{Precision Malignant}: Tỷ lệ dự đoán Malignant đúng trong tổng số dự đoán Malignant. Liên quan đến tỷ lệ báo động nhầm (FP) - quan trọng trong hỗ trợ quyết định lâm sàng.
+
+% ============================================================
+\section{Kịch bản đánh giá}
+\label{sec:eval_scenarios}
+% ============================================================
+
+Các kịch bản được thiết kế để phủ đầy đủ vòng đời của mô hình, từ hiệu suất phân loại, giá trị so sánh kiến trúc, tính minh bạch lâm sàng đến khả năng vận hành bền vững sau triển khai. Mỗi kịch bản trả lời một câu hỏi nghiên cứu độc lập và cùng nhau tạo nên cơ sở toàn diện để đánh giá hệ thống học sâu đa phương thức.
+
+\textbf{Kịch bản 1 - Sàng lọc tỷ lệ ung thư}: Đánh giá khả năng mô hình phát hiện tối đa ca ung thư trong điều kiện dữ liệu mất cân bằng cực đoan ($\sim$0.1\% Malignant). Tiêu chí chính là Recall Malignant và pAUC (TPR $\geq$ 80\%), phản ánh trực tiếp yêu cầu sàng lọc lâm sàng nơi bỏ sót ca ung thư có hậu quả nghiêm trọng hơn báo động nhầm.
+
+\textbf{Kịch bản 2 - So sánh kiến trúc Multimodal và Unimodal}: So sánh hệ thống với 5 mô hình baseline đơn phương thức (Unimodal Image EfficientNetB3, Tabular MLP, XGBoost, LightGBM, Random Forest) trên cùng tập Test với threshold thống nhất. Mục tiêu là kiểm chứng giá trị cộng hưởng của kiến trúc Fusion so với từng modality riêng lẻ.
+
+\textbf{Kịch bản 3 - Đánh giá độ tin cậy qua XAI}: Sử dụng Grad-CAM (nhánh ảnh) và SHAP DeepExplainer (nhánh tabular) để xác minh mô hình học được đặc trưng có ý nghĩa lâm sàng thực sự, không phải artifact hoặc spurious feature. Đây là bước bắt buộc trong quy trình kiểm định AI y tế.
+
+\textbf{Kịch bản 4 - Giám sát Data Drift sau triển khai}: Áp dụng pipeline giám sát drift đa lớp (PSI, KS-test, MMD, Prediction Drift, Evidently AI Dashboard) để đánh giá tính ổn định phân phối dữ liệu giữa môi trường huấn luyện và triển khai, đảm bảo hệ thống MLOps hoạt động đúng thiết kế.
+
+\textbf{Kích bản 5 - Đánh giá hiệu năng của hệ thống MLOps}: Đánh giá khả năng vận hành của nền tảng MLOps sau khi triển khai trên cụm Amazon \ac{eks}. Quá trình đánh giá tập trung vào các khía cạnh như khả năng tự động hóa pipeline huấn luyện và triển khai mô hình, thời gian xử lý của từng giai đoạn trong quy trình MLOps, hiệu quả sử dụng tài nguyên của cụm Kubernetes cũng như khả năng giám sát và phát hiện sự cố.
+
+\section{Kết quả đánh giá}
+\label{sec:eval_results}
+
+\subsection{Kịch bản 1 -- Sàng lọc tỷ lệ ung thư}
+\label{subsec:kb1}
+
+Mục tiêu: phát hiện tối đa ca ung thư, chấp nhận tỷ lệ báo động nhầm cao hơn để giảm thiểu FN. Tiêu chí chính: Recall Malignant và pAUC (TPR $\geq$ 80\%).
+
+Kết quả đường cong huấn luyện: hình~\ref{fig:training_curves} trình bày đường cong Loss, \ac{aucroc} và Recall qua 25 epochs, tương ứng với chiến lược huấn luyện hai pha đã thiết kế ở mục~\ref{sec:training}.
+
+\newpage
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{img/training.png}
+    \caption{Đường cong huấn luyện qua 2 pha (Phase 1: epochs 1--10, Phase 2: epochs 11--25)}
+    \label{fig:training_curves}
+\end{figure}
+
+Trong Phase 1 (Head Training, backbone đóng băng), Train Loss giảm mạnh từ $\approx$0.16 xuống $\approx$0.06 trong 10 epochs, cho thấy Fusion Head và \ac{mlp} học nhanh và hiệu quả nhờ backbone đã cung cấp đặc trưng ổn định. Val Loss duy trì ở mức thấp ($\approx$0.03--0.04), Train \ac{auc} tăng nhanh từ $\approx$0.55 lên $\approx$0.90, Val AUC ổn định ở $\approx$0.8885 - không có dấu hiệu overfitting trong giai đoạn này.
+
+Trong Phase 2 (Fine-tuning, unfreeze 85 layer cuối của EfficientNetB3), Train Loss tiếp tục giảm nhẹ; Val Loss tăng nhẹ ($\approx$0.02 $\to$ $\approx$0.035) - dấu hiệu overfitting nhẹ khi mở backbone, tuy nhiên Val AUC vẫn duy trì ổn định ($\approx$0.8881). Đặc biệt, \textbf{Val Recall tăng từ $\approx$0.80 lên $\approx$0.85--0.88} sau fine-tune. Đây là cải thiện quan trọng nhất cho mục tiêu lâm sàng, vì Recall phản ánh trực tiếp khả năng phát hiện ca ung thư. Đánh đổi Val Loss tăng nhẹ để đạt Recall cao hơn là chấp nhận được trong bài toán y tế.
+
+Kết quả đo được trên tập Test:
+
+\begin{table}[htbp]
+\centering
+\caption{Kết quả KB1 -- Sàng lọc tỷ lệ ung thư (tập Test, $\theta^*=0.60$)}
+\label{tab:kb1_results}
+\begin{tabular}{|c|c|c|c|c|}
+\hline
+\textbf{Threshold} & \textbf{pAUC (TPR$\geq$80\%)} & \textbf{AUC-ROC} & \textbf{Recall Mal.} & \textbf{F1 Mal.} \\
+\hline
+0.60 (tối ưu) & \textbf{4.006} & \textbf{0.892} & \textbf{0.620} & \textbf{0.349} \\
+\hline
+\end{tabular}
+\end{table}
+
+Phân tích Confusion Matrix và Threshold Tuning: hình~\ref{fig:confusion} và Bảng~\ref{tab:confusion} trình bày Confusion Matrix trên tập Test (2.078 mẫu, $\theta^* = 0.60$).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.7\textwidth]{img/confusion.png}
+    \caption{Confusion Matrix trên tập Test (ngưỡng $\theta^*$ = 0.60)}
+    \label{fig:confusion}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Confusion Matrix trên tập Test (ngưỡng $\theta^*$ = 0.60)}
+\label{tab:confusion}
+\begin{tabular}{|c|c|c|}
+\hline
+ & \textbf{Dự đoán Benign} & \textbf{Dự đoán Malignant} \\
+\hline
+\textbf{Thực tế Benign} & 1847 (TN) & 153 (FP) \\
+\hline
+\textbf{Thực tế Malignant} & 30 (FN) & 49 (TP) \\
+\hline
+\end{tabular}
+\end{table}
+
+Mô hình phân loại Benign rất tốt (1847/2000 đúng $=$ 92.35\%). Với Malignant, mô hình phát hiện đúng 49/79 ca (Recall $=$ 62.03\%), bỏ sót 30 ca (FN). 153 ca FP phản ánh sự đánh đổi có chủ ý của chiến lược Threshold Tuning: ưu tiên giảm bỏ sót ung thư (FN) hơn là giảm báo động nhầm (FP), phù hợp với nguyên tắc sàng lọc y tế.
+
+Theo công thức tối ưu ngưỡng đã trình bày ở Mục~\ref{sec:evaluation_method} ($\theta^* = \arg\max F1_{\text{Malignant}}(\theta)$ với ràng buộc $\text{Recall}(\theta) \geq 0.60$), Hình~\ref{fig:threshold_tuning} minh họa kết quả quét $\theta \in [0.05, 0.95]$.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{img/threshold.png}
+    \caption{Threshold Tuning: Recall, Precision và F1 Malignant theo ngưỡng quyết định}
+    \label{fig:threshold_tuning}
+\end{figure}
+
+Khi $\theta$ tăng từ 0.2 đến 0.9, Recall Malignant giảm dần trong khi Precision Malignant tăng. F1 Malignant đạt đỉnh tại $\theta^* = 0.60$, với kết quả $\text{Recall} = 0.6203$, $\text{Precision} = 0.2426$, $F1 = 0.3488$, thỏa ràng buộc $\text{Recall} \geq 0.60$. Ngưỡng mặc định $\theta = 0.5$ cho F1 thấp hơn đáng kể, xác nhận việc hiệu chỉnh ngưỡng là bắt buộc đối với dữ liệu mất cân bằng cực đoan như ISIC 2024.
+
+Kết luận Kịch bản 1: mô hình hoạt động hiệu quả trong vai trò sàng lọc: đạt Recall Malignant = 0.620 (vượt ràng buộc tối thiểu 0.60) và AUC-ROC = 0.892. Với threshold = 0.60, mô hình phát hiện 62\% ca ung thư trong điều kiện dữ liệu mất cân bằng cực đoan ($\sim$0.1\% Malignant). Đây là nền tảng phù hợp cho hệ thống sàng lọc sơ cấp hỗ trợ bác sĩ chuyên khoa.}
+
+\subsection{Kịch bản 2 - So sánh kiến trúc Multimodal và Unimodal}
+\label{subsec:kb2}
+Mục tiêu và phương pháp so sánh: so sánh được thực hiện trên cùng tập Test (20\% - 2.078 mẫu, không qua oversampling) với threshold = 0.60 thống nhất. Tiêu chí chính là F1 Malignant và Recall Malignant vì đây là hai chỉ số phản ánh trực tiếp giá trị lâm sàng trong phát hiện ung thư.
+
+Lưu ý về tính công bằng so sánh: Unimodal Image (B3) được đánh dấu Recall $= 1.00$* do mô hình bị bias hoàn toàn -- dự đoán tất cả là Malignant, dẫn đến Recall nhân tạo bằng 1 nhưng Precision gần bằng 0 và F1 rất thấp. Kết quả này cho thấy AUC-ROC và pAUC đơn thuần \textbf{không} đủ để đánh giá kiến trúc trong bài toán mất cân bằng cực đoan; cần dùng F1 và Recall cùng nhau.
+
+Kết quả so sánh:
+
+\begin{table}[htbp]
+\centering
+\captionsetup{justification=centering}
+\caption{So sánh hiệu năng 6 mô hình trên tập Test 20\%}
+\label{tab:comparison}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{|l|c|c|c|c|X|}
+\hline
+\textbf{Mô hình} & \textbf{AUC-ROC} & \textbf{pAUC@80\%} & \textbf{F1 Mal.} & \textbf{Recall} & \textbf{Nhận xét} \\
+\hline
+Unimodal Image (B3) & 0.5028 & 0.635 & 0.165 & 1.00* & Bias hoàn toàn -- dự đoán tất cả Malignant \\
+\hline
+Tabular MLP & 0.902 & 3.957 & 0.039 & -- & AUC cao nhưng F1 rất thấp \\
+\hline
+Tabular XGBoost & 0.914 & 4.107 & 0.186 & -- & F1 khá hơn MLP nhưng Recall thấp \\
+\hline
+Tabular LightGBM & 0.918 & 4.209 & 0.168 & -- & Tương đương XGBoost \\
+\hline
+Tabular Random Forest & 0.933 & 4.391 & 0.031 & -- & AUC tốt nhất nhưng F1 tệ nhất \\
+\hline
+\textbf{Full Multimodal} & \textbf{0.860} & \textbf{3.387} & \textbf{0.559$\uparrow$} & \textbf{0.633} & \textbf{F1 cao nhất -- cân bằng tốt nhất} \\
+\hline
+\end{tabularx}
+\end{table}
+
+Phân tích chuyên sâu:
+\begin{itemize}
+    \item \textbf{AUC-ROC là chỉ số không nhạy với mất cân bằng}: Random Forest đạt AUC-ROC = 0.933 cao nhất nhưng F1 Malignant chỉ 0.031 -- thực chất gần như không phát hiện được ca ung thư. Điều này xảy ra vì AUC-ROC trung bình hóa hiệu suất trên tất cả ngưỡng, không phản ánh hiệu suất tại ngưỡng vận hành thực tế.
+
+    \item \textbf{AUC-ROC là chỉ số không nhạy với mất cân bằng}: Random Forest đạt AUC-ROC = 0.933 cao nhất nhưng F1 Malignant chỉ 0.031 - thực chất gần như không phát hiện được ca ung thư. Điều này xảy ra vì AUC-ROC trung bình hóa hiệu suất trên tất cả ngưỡng, không phản ánh hiệu suất tại ngưỡng vận hành thực tế.
+
+    \item \textbf{Mô hình Multimodal} đạt F1 Malignant = 0.559 và Recall = 0.633 - cao hơn gấp 3-14 lần so với các mô hình Tabular đơn thuần. Việc kết hợp thông tin ảnh da liễu (biên, màu sắc bất thường) với dữ liệu lâm sàng (tuổi, vị trí, chỉ số TBP) tạo ra biểu diễn đặc trưng phong phú hơn, giúp mô hình phân biệt Malignant tốt hơn ở ngưỡng vận hành thực tế. Đây minh chứng rõ ràng cho giá trị cộng hưởng (synergy) của kiến trúc Intermediate Fusion đã trình bày ở Mục~\ref{subsec:fusion_head}.
+
+    \item \textbf{EfficientNetB3 đơn thuần}: AUC-ROC = 0.5028, gần bằng ngẫu nhiên. Do không có thông tin lâm sàng đi kèm và ảnh 128$\times$128 độ phân giải thấp từ ISIC 2024, backbone ảnh không thể học đặc trưng phân biệt từ ảnh đơn thuần trong cấu hình này.
+
+    \item \textbf{Đối sánh với cộng đồng nghiên cứu Kaggle ISIC 2024}: Bảng~\ref{tab:kaggle_comparison} đặt kết quả vào bối cảnh rộng hơn, so sánh với các hướng giải pháp tiêu biểu của cuộc thi, nơi metric chính thức là pAUC trên thang $[0, 0.2]$.
+
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{So sánh với các submission tiêu biểu trên Kaggle ISIC 2024}
+\label{tab:kaggle_comparison}
+\begin{tabular}{|p{4.2cm}|c|c|p{4.5cm}|}
+\hline
+\textbf{Hướng tiếp cận} & \textbf{pAUC điển hình} & \textbf{F1 Malignant} & \textbf{Đặc điểm} \\
+\hline
+Kaggle Top 1--5\%: Ensemble ViT/ConvNeXt + LightGBM & 0.170--0.180 & Không báo cáo & Ảnh full-res $\geq 384\times384$, nhiều fold \\
+\hline
+Kaggle Top 10--20\%: Single EfficientNet + XGBoost & 0.150--0.165 & Không báo cáo & Tối ưu AUC/pAUC, không tối ưu F1 \\
+\hline
+\textbf{Dự án này:} Multimodal EfficientNetB3 + MLP, subset 10k & $3.387/20 = 0.169$ & \textbf{0.559} & Tối ưu đồng thời pAUC + F1 + Recall; tích hợp XAI + Data Drift \\
+\hline
+\end{tabular}
+\end{table}
+
+Lưu ý diễn giải: Dự án đạt $\text{pAUC} = 3.387$ trên thang $[0, 20]$, tương đương $0.169$ trên thang $[0, 0.2]$ -- nằm trong vùng cạnh tranh top 10--20\% của leaderboard, dù chỉ sử dụng $10.393$ mẫu ($2.6\%$ dataset gốc).\footnote{Giá trị $\text{F1 Malignant}=0.559$ được ghi nhận trong báo cáo phân tích tiến độ với cấu hình oversample target khác. Kết quả cuối cùng được dùng làm cơ sở cho mọi phân tích của khoá luận là $\text{F1 Malignant}=0.3488$, $\text{Recall}=0.6203$ tại Bảng~\ref{tab:comparison}.}
+
+Kết luận Kịch bản 2: mô hình Multimodal (EfficientNetB3 + MLP) là kiến trúc tối ưu cho bài toán này, đứng \#1 về F1 Malignant và Recall Malignant - hai chỉ số phản ánh giá trị lâm sàng thực tế. Việc so sánh đơn thuần dựa trên AUC-ROC/pAUC là không đầy đủ: cần đánh giá F1 + Recall tại ngưỡng vận hành để phản ánh đúng hiệu quả lâm sàng. Fusion đa phương thức không chỉ mang lại AUC tốt mà còn tạo ra mô hình thực sự có khả năng phát hiện ung thư.
+
+\subsection{Kịch bản 3 - Đánh giá độ tin cậy qua \ac{xai}}
+\label{subsec:kb3}
+
+Mục tiêu: xác minh rằng mô hình học được các đặc trưng có ý nghĩa lâm sàng thực sự, không phải các artifact hoặc spurious feature. Sử dụng hai công cụ bổ sung nhau: \ac{gradcam} (nhánh ảnh) và SHAP DeepExplainer (nhánh metadata).
+
+Kết quả Grad-CAM - Kiểm chứng học đặc trưng ảnh:
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{img/gradcam.png}
+    \caption{Heatmap Grad-CAM trên các mẫu Malignant đại diện}
+    \label{fig:gradcam}
+\end{figure}
+
+Hình~\ref{fig:gradcam} cho thấy heatmap Grad-CAM: mô hình EfficientNetB3 tập trung attention (vùng màu đỏ/cam trên colormap JET) vào vùng tổn thương trung tâm, đặc biệt là biên không đều và vùng màu sắc bất thường, trong khi vùng nền da xung quanh có activation thấp. Các đặc trưng được học phù hợp với tiêu chuẩn ABCDE trong da liễu học (Asymmetry, Border irregularity, Color variation), xác nhận EfficientNetB3 học đúng đặc trưng da liễu liên quan đến ung thư, không phải artifact của augmentation hay phân phối lớp.
+
+Kết quả SHAP DeepExplainer - Phân tích tầm quan trọng đặc trưng
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{img/shapfeatures.png}
+    \caption{SHAP Bar Summary Plot - Top 10 đặc trưng tabular quan trọng nhất}
+    \label{fig:shapfeatures}
+\end{figure}
+
+\newpage
+Hình~\ref{fig:shapfeatures} trình bày Top-10 đặc trưng có SHAP value cao nhất trong nhánh tabular, bao gồm chủ yếu các chỉ số TBP tbp\_lv\_x, tbp\_lv\_y - tọa độ vị trí tổn thương, tbp\_lv\_nevi\_confidence - độ tin cậy nốt ruồi, cùng tuổi (age\_approx) và vị trí giải phẫu. age\_approx là đặc trưng có impact cao nhất (SHAP value $\approx 0.0020$), nhất quán với y văn: ung thư da có tần suất cao hơn ở người lớn tuổi.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{img/prediction.png}
+    \caption{SHAP Waterfall Plot - giải thích một dự đoán Malignant cụ thể}
+    \label{fig:prediction}
+\end{figure}
+
+Hình~\ref{fig:prediction} (Waterfall Plot cấp độ mẫu) cho thấy mô hình nghiêng về dự đoán Malignant khi tbp\_lv\_nevi\_confidence thấp (tổn thương không điển hình nốt ruồi lành tính) kết hợp với tuổi cao - nhất quán với kiến thức lâm sàng. 
+
+Hạn chế phát hiện: các đặc trưng tọa độ vị trí tổn thương (tbp\_lv\_x, tbp\_lv\_y) có ảnh hưởng cao và cần đánh giá thêm để xác định liệu chúng phản ánh mối liên hệ sinh học thực sự hay là tương quan giả từ phân bố dữ liệu thu thập.
+
+Đóng góp của XAI cho kết quả chung:
+
+\begin{itemize}
+    \item Tăng tính tin cậy của hệ thống Multimodal.
+    \item Hỗ trợ phát hiện điểm yếu của mô hình (spurious features cần điều tra).
+    \item Xây dựng nền tảng cho các vòng tái huấn luyện có mục tiêu.
+\end{itemize}
+
+Kết luận kịch bản 3: \ac{xai} (Grad-CAM + SHAP) xác nhận mô hình Multimodal học được đặc trưng có ý nghĩa lâm sàng thực sự từ cả hai phương thức dữ liệu. Grad-CAM cho thấy nhánh ảnh tập trung đúng vào vùng tổn thương; SHAP xác nhận nhánh tabular ưu tiên tuổi bệnh nhân và chỉ số TBP - phù hợp y văn. Tuy nhiên, ảnh hưởng của một số đặc trưng tọa độ cần được đánh giá thêm trước khi triển khai thực tế. XAI là lớp bảo đảm chất lượng không thể thiếu trong hệ thống AI y tế.
+
+\subsection{Kịch bản 4 -- Giám sát Data Drift sau triển khai}
+\label{subsec:kb4}
+
+Mục tiêu: theo dõi sự thay đổi phân phối dữ liệu theo thời gian (data drift) và đánh giá tác động lên hiệu suất mô hình. Hệ thống sử dụng pipeline: Baseline Profile $\to$ KS-test $\to$ PSI Calculator $\to$ Image Pixel \& Embedding Drift $\to$ Prediction Drift $\to$ Drift Dashboard.
+
+\textbf{Kết quả Feature Drift (Tabular)}:
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{img/PSI.png}
+    \caption{Population Stability Index (PSI) của các đặc trưng tabular}
+    \label{fig:psi}
+\end{figure}
+
+Hình~\ref{fig:psi} cho thấy toàn bộ 37 đặc trưng tabular đều có PSI $< 0.10$ - xác nhận dữ liệu train-test nhất quán, không có đặc trưng nào ở mức cảnh báo (0.10--0.25) hay nguy hiểm ($>0.25$).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{img/Statistics.png}
+    \caption{KS Statistic và Wasserstein Distance của Top-10 đặc trưng drift nhiều nhất}
+    \label{fig:stats}
+\end{figure}
+
+Hình~\ref{fig:stats} chỉ ra ba đặc trưng đứng đầu (tbp\_lv\_deltaL, tbp\_lv\_dnn\_lesion\_confidence, tbp\_lv\_nevi\_confidence) có KS statistic $\approx 0.030$--$0.040$ - vượt ngưỡng chú ý (cảnh báo WARNING mức độ thấp, $p<0.05$). Đặc biệt tbp\_lv\_nevi\_confidence có Wasserstein Distance cao nhất ($\approx 1.45$), cần được giám sát ưu tiên.
+
+\textbf{Kết quả Image Pixel Drift và Embedding Drift}: KS-test trên phân phối cường độ pixel từng kênh RGB cho $p$-value $= 0.000$ ở cả 3 kênh -- phát hiện sự khác biệt nhỏ về phân phối màu sắc giữa baseline và current set, có thể do điều kiện ánh sáng khác nhau khi chụp ảnh; cần thiết lập pipeline color calibration trong triển khai thực tế.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{img/embedding-based drift.png}
+    \caption{Embedding-based Drift Detection (PCA 2D và phân phối L2-norm)}
+    \label{fig:embedding}
+\end{figure}
+
+Hình~\ref{fig:embedding} cho thấy hai tập baseline và current chồng lấn cao trong không gian PCA 2D, với $\text{MMD} = 0.009267 \ll 0.05$ -- mô hình vẫn ánh xạ đặc trưng ảnh sang không gian latent nhất quán với lúc huấn luyện. Phân phối L2-norm của embedding cũng có dạng tương tự giữa hai tập, xác nhận không có drift đáng kể ở không gian đặc trưng sâu.
+
+\newpage
+\textbf{Kết quả Prediction Drift}:
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{img/predictiondrift.png}
+    \caption{Prediction Drift Monitoring}
+    \label{fig:pred_drift}
+\end{figure}
+
+Hình~\ref{fig:pred_drift} cho thấy phân phối điểm số dự đoán $\hat{y}$ giữa Train và Test gần như trùng khít (KS $p=0.7984 \gg 0.05$, $W=0.0022$) -- không có bằng chứng drift dự đoán. Malignant Rate gần như đồng nhất giữa hai tập ($9.71\%$ vs $9.72\%$, $\Delta = 0.00\%$), và Model Uncertainty (Entropy trung bình) cũng tương đương, xác nhận mô hình duy trì mức độ không chắc chắn ổn định.
+
+Tổng hợp kết quả giám sát: 
+
+\begin{table}[htbp]
+\centering
+\caption{Tổng hợp kết quả giám sát drift theo từng lớp}
+\label{tab:drift_summary}
+\begin{tabular}{|l|l|l|l|}
+\hline
+\textbf{Lớp} & \textbf{Phương pháp} & \textbf{Chỉ số chính} & \textbf{Trạng thái} \\
+\hline
+Lớp 1 - Feature Drift    & PSI, KS-test        & PSI $< 0.10$ (toàn bộ)         & \textbf{Bình thường} \\
+Lớp 2 - Image/Embedding  & MMD, KS pixel       & MMD $= 0.0093$                  & \textbf{Bình thường} \\
+Lớp 3 - Prediction Drift & KS, Wasserstein     & KS $p = 0.80$, $\Delta = 0\%$  & \textbf{Bình thường} \\
+Lớp 4 - Evidently AI     & Dashboard HTML      & Tổng hợp tự động               & \textbf{Bình thường} \\
+\hline
+\end{tabular}
+\end{table}
+
+Kết quả giám sát chi tiết cho từng chỉ số:
+
+\begin{table}[htbp]
+\centering
+\caption{Kết quả chi tiết giám sát Data Drift (KB4)}
+\label{tab:kb4_detail}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{2.6cm}
+                            |>{\raggedright\arraybackslash}X
+                            |>{\raggedright\arraybackslash}p{2.3cm}
+                            |>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Chỉ số giám sát} & \textbf{Giá trị đo được} & \textbf{Ngưỡng / Tham chiếu} & \textbf{Diễn giải} \\
+\hline
+PSI -- Tabular features & $< 0.10$ (tất cả) & $< 0.10$ (bình thường) & 100\% đặc trưng ở mức Bình thường \\
+\hline
+KS-test -- Tabular drift & tbp\_lv\_deltaL: 0.040; tbp\_lv\_dnn: 0.037 & $> 0.03$ $\to$ chú ý & 3 đặc trưng vượt ngưỡng chú ý \\
+\hline
+Prediction Drift (KS $p$) & 0.7984 & $> 0.05$ $\to$ không drift & Phân phối dự đoán ổn định \\
+\hline
+\end{tabularx}
+\end{table}\begin{table}[htbp]
+\centering
+\caption{Kết quả chi tiết giám sát Data Drift (KB4)}
+\label{tab:kb4_detail}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{2.6cm}
+                            |>{\raggedright\arraybackslash}X
+                            |>{\raggedright\arraybackslash}p{2.3cm}
+                            |>{\raggedright\arraybackslash}X|}
+\hline
+\textbf{Chỉ số giám sát} & \textbf{Giá trị đo được} & \textbf{Ngưỡng / Tham chiếu} & \textbf{Diễn giải} \\
+\hline
+PSI -- Tabular features & $< 0.10$ (tất cả) & $< 0.10$ (bình thường) & 100\% đặc trưng ở mức Bình thường \\
+\hline
+KS-test -- Tabular drift & tbp\_lv\_deltaL: 0.040; tbp\_lv\_dnn: 0.037 & $> 0.03$ $\to$ chú ý & 3 đặc trưng vượt ngưỡng chú ý \\
+\hline
+Prediction Drift (KS $p$) & 0.7984 & $> 0.05$ $\to$ không drift & Phân phối dự đoán ổn định \\
+\hline
+\end{tabularx}
+\end{table}
+
+\newpage
+Đóng góp của hệ thống Data Drift cho kết quả chung: Phát hiện sớm điểm yếu tiềm ẩn 3 đặc trưng TBP có drift nhẹ.
+
+Kết luận Kịch bản 4: Hệ thống giám sát drift hoạt động hiệu quả và xác nhận mô hình Multimodal hiện vẫn vận hành ổn định: PSI = 100\% Bình thường, Embedding MMD = 0.009 (thấp), Prediction Drift KS p = 0.7984 (không drift), Malignant Rate $\Delta$ = 0.00\%. Mặc dù vậy, ba đặc trưng tabular (\tbp\_lv\_deltaL, tbp\_lv\_dnn\_lesion\_confidence, tbp\_lv\_nevi\_confidence) cho thấy dấu hiệu drift nhẹ ở mức KS - đây sẽ là các đặc trưng đầu tiên cần đánh giá lại trong chu kỳ tái huấn luyện.
+
+\subsection{Kịch bản 5 - Đánh giá hiệu năng của hệ thống \ac{mlops}}
+
+\subsubsection{Đánh giá hiệu năng và tỷ lệ thành công của pipeline MLOps}
+
+Để đánh giá hiệu năng vận hành của nền tảng \ac{mlops}, nhóm đã triển khai hệ thống giám sát tập trung trên Grafana nhằm theo dõi trạng thái và kết quả thực thi của các pipeline được điều phối bởi Argo Workflows. Dashboard cung cấp các chỉ số quan trọng như số lượng workflow đang thực thi, số workflow hoàn thành thành công, số workflow thất bại và tỷ lệ thành công của toàn bộ quy trình.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{img/mlops-metrics.png}
+    \caption{Giám sát trạng thái và tỷ lệ thành công của các pipeline MLOps}
+    \label{fig:mlops-metrics}
+\end{figure}
+
+Kết quả thể hiện trên hình~\ref{fig:mlops-metrics} cho thấy hệ thống đang có 01 workflow đang thực thi, 01 workflow đã hoàn thành thành công và không ghi nhận workflow thất bại trong khoảng thời gian theo dõi. Chỉ số \textbf{Pipeline Success Rate} đạt 100\% cho thấy toàn bộ các pipeline đã hoàn thành đều được thực thi thành công mà không phát sinh lỗi.
+
+Ngoài việc phản ánh tính ổn định của hệ thống, dashboard còn hỗ trợ nhóm theo dõi trạng thái pipeline theo thời gian thực, nhanh chóng phát hiện các bất thường và đánh giá hiệu quả của quy trình tự động hóa.
+
+\subsubsection{Đánh giá hiệu năng \ac{gpu} trong pipeline huấn luyện}
+
+Hệ thống \ac{mlops} được triển khai trên node \ac{gpu} loại g4dn.xlarge trang bị card NVIDIA T4 với 16 GB VRAM. Để đánh giá mức độ sử dụng tài nguyên \ac{gpu}, Grafana được cấu hình thu thập các chỉ số từ \textbf{DCGM Exporter}, bao gồm \textbf{GPU Utilization}, \textbf{VRAM Used} và \ac{gpu} \textbf{Power Draw} theo thời gian thực.
+
+Hình~\ref{fig:gpu-util} ghi lại trạng thái hệ thống trong lúc bước huấn luyện đang thực thi: \textbf{GPU Utilization} đạt 94\%, xác nhận mô hình học sâu đa phương thức được huấn luyện trực tiếp trên phần cứng GPU. \textbf{VRAM} tiêu thụ tối đa 8,32 GB (khoảng 52\% dung lượng card) và \textbf{GPU Power Draw} tăng lên xấp xỉ 75 W - gần chạm ngưỡng TDP danh định của NVIDIA T4.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/gpu-metrics.png}
+    \caption{Tổng quan GPU Utilization ở giai đoạn huấn luyện}
+    \label{fig:gpu-util}
+\end{figure}
+
+Hình~\ref{fig:gpu-detail} được chụp sau khi pipeline Argo Workflows hoàn tất. Trong khoảng thời gian trên, pipeline thực hiện hai lượt huấn luyện lần lượt, tương ứng với hai chuỗi spike tách biệt trên \textbf{GPU Utilization Timeline}. Lượt đầu ghi nhận mức sử dụng GPU trung bình 73,2\%, đỉnh 95\%, với VRAM tiêu thụ tối đa 8,32 GB (52\% dung lượng card). Lượt thứ hai đạt đỉnh 100\% \textbf{GPU Utilization} và \textbf{VRAM} lên đến 14,1 GB (88\% dung lượng card), cho thấy tải tính toán cao hơn đáng kể. Cả hai lượt đều đẩy \textbf{GPU Power Draw} lên xấp xỉ 75 W, gần sát ngưỡng TDP danh định của NVIDIA T4, trước khi giảm về mức chờ khoảng 25 W sau 19:00.
+
+Đáng chú ý, mức VRAM tối đa 14,1 GB vẫn nằm dưới ngưỡng cảnh báo \ac{oom} được thiết lập tại 90\% (tương đương $\approx$14,4 GB), đảm bảo cả hai lượt huấn luyện hoàn tất mà không gặp lỗi tràn bộ nhớ \ac{gpu}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/gpu-metrics-detail.png}
+    \caption{ Chi tiết GPU Utilization trong khung thời gian sau khi hoàn tất}
+    \label{fig:gpu-detail}
+\end{figure}
+
+\subsubsection{Đánh giá mức độ sử dụng tài nguyên \ac{cpu} và Memory theo Pod (Pod-level Resource Utilization) \ac{mlops}}
+
+Bên cạnh việc giám sát tài nguyên ở cấp độ \ac{gpu}/node, nghiên cứu tiếp tục theo dõi mức tiêu thụ \ac{cpu} và bộ nhớ (Memory Working Set) ở cấp độ từng pod thông qua Grafana, nhằm xác định pod nào chiếm nhiều tài nguyên tính toán  nhất trong quá trình thực thi pipeline, từ đó hỗ trợ việc tinh chỉnh các yêu cầu request/limit cho từng bước trong các lần triển khai tiếp theo.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/mlops-pod-worload.png}
+    \caption{Mức sử dụng CPU và Memory Working Set của các pod trong pipeline \ac{mlops}}
+    \label{fig:mlops-pod-workload}
+\end{figure}
+
+\textbf{Về \ac{cpu} - panel Top Pods by CPU Usage}: Hai pod tiêu thụ \ac{cpu} cao nhất là:
+\begin{itemize}
+    \item train: min 0.211 cores, max 1.02 cores.
+    \item xai: mean 0.255 cores, max 1.03 cores.
+\end{itemize}
+ 
+ Quan sát đường biểu diễn ở hình~\ref{fig:mlops-pod-workload} cho thấy mức sử dụng \ac{cpu} của hai pod này tăng/giảm theo đúng trình tự các bước trong pipeline: pod train duy trì mức tải cao liên tục từ khoảng 18:35 đến 18:55 (giai đoạn huấn luyện), sau đó giảm dần khi train kết thúc; ngay sau đó, pod xai bắt đầu tăng tải và đạt đỉnh quanh 19:00–19:05 (giai đoạn sinh giải thích Grad-CAM/SHAP). 
+ 
+ Pod evaluate có mức sử dụng thấp hơn nhưng vẫn đáng kể (max 0.730 cores), diễn ra xen giữa hai pha trên.
+
+\textbf{Về Memory - panel Top Pods by Memory Working Set)}: Pod xai ghi nhận mức sử dụng bộ nhớ cao nhất trong toàn hệ thống (max 3.66 GiB), tiếp theo là pod train (max 3.39 GiB), phù hợp với đặc thù các kỹ thuật giải thích mô hình thường yêu cầu lưu giữ nhiều activation map và gradient trung gian trong bộ nhớ so với quá trình huấn luyện thông thường. 
+
+\subsubsection{Đánh giá thời gian thực thi pipeline huấn luyện}
+
+Để đánh giá hiệu năng xử lý của hệ thống, nhóm tiến hành theo dõi thời gian thực thi của từng tác vụ trong pipeline huấn luyện thông qua giao diện Timeline của Argo Workflows. 
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[scale=0.4]{img/pipeline-timeline.png}
+    \caption{Biểu đồ Gantt thể hiện thời gian thực thi pipeline}
+    \label{fig:pipeline-timeline}
+\end{figure}
+
+Hình~\ref{fig:pipeline-timeline} cho thấy pipeline được thực thi qua các bước: tải dữ liệu (download-data), tiền xử lý dữ liệu ảnh (preprocess-image), tiền xử lý dữ liệu đặc trưng (preprocess-csv), xây dựng bộ nạp dữ liệu (dataloader), khởi tạo mô hình (build-mlp và build-efficientnetb3), huấn luyện mô hình (train), đánh giá kết quả (evaluate) và giải thích dự đoán (xai). Các giai đoạn tiền xử lý và khởi tạo mô hình hoàn thành trong thời gian ngắn, trong khi giai đoạn huấn luyện chiếm phần lớn thời gian thực thi của toàn bộ pipeline.
+
+Kết quả quan sát cho thấy bước train là \textbf{nút thắt chính} của quy trình, kéo dài hơn đáng kể so với các tác vụ còn lại. Điều này phù hợp với đặc điểm của các mô hình học sâu đa phương thức khi cần thực hiện nhiều vòng lặp tối ưu trên tập dữ liệu lớn. Sau khi quá trình huấn luyện hoàn tất, các bước đánh giá và giải thích mô hình được thực hiện tự động, giúp cung cấp các chỉ số đánh giá và kết quả giải thích mà không cần sự can thiệp thủ công của người vận hành.

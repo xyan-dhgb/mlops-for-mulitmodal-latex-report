@@ -1,0 +1,12 @@
+\chapter*{Tóm tắt}
+%\markboth{TÓM TẮT}
+
+Ung thư da là một trong những bệnh lý về da phổ biến trên thế giới, được định nghĩa bởi sự phát triển một cách bất thường và mất kiểm soát của tế bào da, chủ yếu là do tiếp xúc với tia cực tím. Mặc dù có nhiều trường hợp có thể được điều trị hiệu quả nếu được phát hiện ở giai đoạn sớm, việc nhận biết và phân loại chính xác các tổn thương da vẫn là một thách thức trong y học do các đặc thù từ việc đánh giá đồng thời nhiều nguồn dữ liệu lâm sàng khác nhau và sự phụ thuộc vào kinh nghiệm chuyên môn của bác sĩ. 
+
+Trong những năm gần đây, sự phát triển của các mô hình học sâu đa phương thức đã phát huy tiềm năng khi hỗ trợ bác sĩ trong việc phân tích các nguồn dữ liệu đa dạng nhằm nâng cao độ chính xác trong việc chẩn đoán. Tuy nhiên, phần lớn các nghiên cứu hiện nay tập trung vào việc cải thiện hiệu năng mô hình mà chưa quan tâm đầy đủ đến các thách thức trong triển khai, vận hành và giám sát mô hình trong môi trường thực tế.
+
+Sau khi tìm hiểu và nghiên cứu vấn đề, nhóm sinh viên đã tiến hành xây dựng một hệ thống vận hành học máy - \ac{mlops} cho mô hình học sâu đa phương thức nhằm hỗ trợ phát hiện ung thư da, cho phép tự động hóa toàn bộ vòng đời mô hình từ quản lý dữ liệu, huấn luyện, triển khai đến giám sát sau triển khai. Đồng thời, nhóm đã kết hợp hai nguồn dữ liệu là hình ảnh da liễu và dữ liệu lâm sàng nhằm nâng cao hiệu quả dự đoán.
+
+Trong đề tài này sử dụng bộ dữ liệu ISIC (\ac{isic}) 2024 gồm các loại hình ảnh ảnh tổn thương da và các đặc trưng lâm sàng. Sau khi xử lý mất cân bằng dữ liệu, nhóm sinh viên tiến hành xây dựng mô hình học sâu đa phương thức kết hợp thông tin từ ảnh da liễu và dữ liệu lâm sàng. Nhánh ảnh sử dụng EfficientNetB3 để trích xuất đặc trưng hình ảnh, trong khi nhánh dữ liệu bảng được xây dựng trên mạng MLP. Các đặc trưng từ hai nhánh được hợp nhất với nhau trước khi đưa vào bộ phân loại nhằm dự đoán tổn thương da thuộc nhóm ác tính (Malignant) hay lành tính (Benign).
+
+Kết quả thực nghiệm cho thấy mô hình đa phương thức đạt hiệu quả cao hơn trong việc cân bằng giữa khả năng phát hiện ung thư và tỷ lệ cảnh báo nhầm so với nhiều mô hình đơn phương thức. Ngoài ra, trên phương diện hạ tầng, kiến trúc MLOps được xây dựng giúp tự động hóa quy trình phát triển và triển khai mô hình, nâng cao khả năng tái lập, quản lý và mở rộng hệ thống.

@@ -1,0 +1,846 @@
+Chương này trình bày các cơ sở lý thuyết nền tảng nhằm phục vụ việc phân tích, lựa chọn và đánh giá các giải pháp kỹ thuật được sử dụng trong đề tài. Nội dung được tổ chức thành hai nhóm chủ đề chính như sau:
+
+\begin{itemize}
+    \item \textbf{Mô hình học sâu đa phương thức: }Tập trung vào việc tìm hiểu các khái niệm cơ bản của mô hình và các kĩ thuật xử lý. Khái niệm về khả năng giải thích mô hình và phát hiện suy giảm dữ liệu cũng được thảo luận để hướng đến sự minh bạch, nâng cao hiệu suất trong các hệ thống trí tuệ nhân tạo.
+    
+    \item \textbf{Kiến trúc hạ tầng \ac{mlops}: }Giới thiệu khái niệm \ac{mlops} như một phương pháp tiếp cận để chuẩn hóa vòng đời của mô hình học máy. Đồng thời, đưa ra lý thuyết tổng quan về các thành phần trong hệ thống để làm rõ hơn trong việc đảm bảo tính ổn định, độ tin cậy và khả năng vận hành lâu dài của hệ thống.
+\end{itemize}
+
+\section{Bài toán chẩn đoán ung thư da}
+    \subsection{Giới thiệu bài toán}
+Trong bối cảnh y tế ngày nay, ung thư da là một trong những loại ung thư phổ biến nhất trên thế giới với số ca mắc mới liên tục gia tăng trong những thập kỷ gần đây. Mặc dù vậy, đây cũng là một trong số ít các loại ung thư có khả năng điều trị khả quan nếu như được phát hiện và can thiệp kịp thời. 
+
+Về mặt lâm sàng, việc phân biệt giữa tổn thương da lành tính (benign) và ác tính (malignant) ở giai đoạn sớm đóng vai trò quyết định đến khả năng điều trị. Tuy nhiên, nếu như chỉ chẩn đoán thông qua cách quan sát hình ảnh da liễu, cần đòi hỏi kinh nghiệm chuyên môn và dễ bị ảnh hưởng bởi yếu tố chủ quan của bác sĩ. Đây chính là lý do mà các giải pháp hỗ trợ chẩn đoán tự động dựa trên học máy ngày càng nhận được nhiều sự quan tâm trong lĩnh vực y tế.
+
+Bài toán được đặt ra trong bối cảnh này là phân loại nhị phân tổn thương da, tức là thiết kế và xây dựng một mô hình có khả năng tự động phân biệt tổn thương lành tính hay ác tính từ dữ liệu hình ảnh da liễu kết hợp với thông tin lâm sàng của bệnh nhân. Đầu ra của mô hình đóng vai trò như một công cụ sàng lọc ban đầu, giúp ưu tiên các tổn thương trên da có nguy cơ cao để bác sĩ kiểm tra chuyên sâu hơn, thay vì thay thế hoàn toàn quy trình chẩn đoán lâm sàng.
+
+    \subsection{Tổng quan về ung thư da}
+Về mặt lâm sàng và phân loại bệnh học, ung thư da được chia thành hai nhóm lớn dựa trên nguồn gốc tế bào: ung thư da không phải u hắc tố (\ac{nmsc}) và u hắc tố (Melanoma). Hai nhóm này khác biệt đáng kể về mức độ nguy hiểm, tốc độ tiến triển và tiên lượng điều trị \cite{zhou2025global}.
+
+\begin{itemize}
+    \item Ung thư da không phải u hắc tố (\ac{nmsc}) là nhóm phổ biến nhất, bao gồm chủ yếu hai loại:
+        \begin{itemize}
+            \item \textbf{Ung thư tế bào đáy (\ac{bcc})}: Đây là loại ung thư da phổ biến nhất, thường phát triển ở những người có làn da trắng. Người có làn da sẫm màu cũng có thể mắc loại ung thư da này \cite{aad2024skincancer}. Khoảng 75\% trong số 100 trường hợp ung thư da không phải u hắc tố là \ac{bcc}. Chúng phát triển từ các tế bào đáy và các tế bào này được tìm thấy ở phần sâu nhất của lớp ngoài cùng của da (biểu bì). Chủ yếu phát triển ở những vùng da tiếp xúc với ánh nắng mặt trời như đầu và cổ, nhưng vẫn có thể phát triển ở các bộ phận khác của cơ thể \cite{cruk2024nmsc}.
+            
+            \item \textbf{Ung thư tế bào vảy (\ac{scc})}: Là loại ung thư da phổ biến thứ hai. Những người có làn da sáng màu có nguy cơ mắc \ac{scc} cao hơn và cũng có thể phát triển ở những người có làn da sẫm màu \cite{aad2024skincancer}. Ung thư biểu bì tế bào vảy \ac{scc} thường phát triển nhanh hơn so với BCC. Khoảng 25\% trong số 100 trường hợp ung thư da là \ac{scc}. Chúng bắt đầu từ các tế bào gọi là tế bào sừng, nằm trong lớp biểu bì và phát triển trên các vùng da tiếp xúc với ánh nắng mặt trời. Những vùng này bao gồm một phần đầu, cổ, mu bàn tay và cẳng tay \cite{cruk2024nmsc}.
+        \end{itemize}
+    \item Ung thư da u hắc tố (Melanoma) là nhóm nguy hiểm nhất, tuy có tỷ lệ mắc thấp hơn nhưng sở hữu khả năng di căn nhanh và tỷ lệ tử vong cao nếu không được phát hiện sớm. Ung thư u hắc tố da xảy ra khi một yếu tố nào đó biến đổi các tế bào hắc tố khỏe mạnh thành tế bào ung thư. Tế bào hắc tố là các tế bào da tạo ra sắc tố mang lại màu sắc cho da. Sắc tố này được gọi là melanin \cite{mayoclinic2023melanoma}.
+\end{itemize}
+    
+    \subsection{Các phương pháp chẩn đoán}
+
+Việc ứng dụng công nghệ vào bài toán chẩn đoán ung thư da trong lĩnh vực y tế đã trải nhiều quá trình phát triển, phản ánh sự tiến hoá từ xử lý ảnh đơn thuần đến các mô hình học sâu đa phương thức hiện đại.
+
+Giai đoạn đầu dựa trên các phương pháp xử lý ảnh cổ điển kết hợp với phương pháp học máy truyền thống. Quy trình bao gồm tiền xử lý ảnh, phân vùng tổn thương, rồi trích xuất thủ công các đặc trưng về màu sắc, hình dạng và kết cấu bề mặt để đưa vào các bộ phân loại như \ac{svm} hay Random Forest. Hạn chế lớn nhất của phương pháp này là phụ thuộc hoàn toàn vào chuyên gia thiết kế. Điều này khiến cho việc tổng quan hoá dữ liệu trở nên khó khăn khi điều kiện chụp ảnh hoặc phân phối dữ liệu thay đổi.
+
+Tuy nhiên, sự xuất hiện của mạng nơ-ron tích chập (\ac{cnn}) được coi là một trong những thuật toán học máy tốt nhất để phân tích dữ liệu có cấu trúc dạng lưới, chẳng hạn như hình ảnh, đã thay đổi hoàn toàn hướng tiếp cận này. Thay vì phải thiết kế các đặc trưng một cách thủ công, các kiến trúc như \ac{resnet} hay EfficientNet có thể được tinh chỉnh từ trọng số ImageNet. Điều này cho phép các mô hình tự học biểu diễn trực tiếp từ ảnh thô và đạt được độ chính xác cạnh tranh với bác sĩ da liễu \cite{naqvi2023review}.
+
+Tuy nhiên, nếu chỉ dựa vào hình ảnh thì vẫn tồn tại một số giới hạn nhất định, bởi thông tin lâm sàng như tuổi, giới tính hay các vị trí phẫu thuật của tổn thương thường cung cấp ngữ cảnh chẩn đoán quan trọng hơn mà ảnh không thể truyền tải đầy đủ. Điều này thúc đẩy xu hướng học sâu đa phương thức, trong đó ảnh và dữ liệu lâm sàng được xử lý song song qua hai nhánh mạng độc lập rồi kết hợp thông qua cơ chế hợp nhất \cite{saeed2025multimodal}. Đây chính là nền tảng kỹ thuật mà nhóm sinh viên kế thừa và phát triển.
+
+    \subsection{Bộ dữ liệu \ac{isic} 2024}
+
+Bộ dữ liệu được nhóm sinh viên sử dụng trong khóa luận này là \ac{slice3d}, được công bố bởi tổ chức \ac{isic} vào năm 2024 trên tạp chí Scientific Data thuộc nhà xuất bản Nature. Đây cũng là bộ dữ liệu chính thức của cuộc thi \ac{isic} 2024 Grand Challenge trên nền tảng Kaggle.
+
+Bộ dữ liệu này được thu thập trong 10 năm, từ 2015 đến 2024, đến từ 9 bệnh viện và trường đại học tại Mỹ, Úc, Tây Ban Nha, Áo, Hy Lạp và Thụy Sĩ. Điều này đảm bảo sự đa dạng về sắc tộc, điều kiện chụp và thiết bị y tế. Tổng cộng bộ dữ liệu bao gồm 401.059 ảnh tổn thương da được cắt từ ảnh \ac{tbp} toàn thân \ac{3d}, với kích thước khoảng 128x128 pixel ở định dạng \ac{jpeg} \cite{kaggle2024isic}.
+
+Mỗi ảnh đều có thông tin lâm sàng đi kèm trong một tập tin tổng hợp riêng. Thông tin này bao gồm 55 đặc trưng, như tuổi, giới tính, vị trí giải phẫu của tổn thương và hơn 30 chỉ số \ac{tbp}. Các chỉ số này được trích xuất tự động từ ảnh chụp toàn thân \ac{3d}, bao gồm kích thước, độ tương phản màu sắc và đặc điểm bề mặt. Sự kết hợp giữa các hình ảnh tổn thương và thông tin lâm sàng này tạo nền tảng cho hướng tiếp cận đa phương thức được đề xuất trong khoá luận của nhóm sinh viên.
+
+    \subsection{Thách thức của bài toán}
+
+Mặc dù bộ dữ liệu \ac{isic} 2024 có quy mô lớn và đa dạng, việc phân loại tổn thương da vẫn gặp một số khó khăn đáng kể.
+
+Khó khăn lớn nhất là sự mất cân bằng dữ liệu giữa các loại tổn thương. Trong thực tế lâm sàng, tổn thương ác tính rất hiếm so với tổn thương lành tính. Điều này cũng được phản ánh trong bộ dữ liệu ISIC 2024, nơi mà nhãn ác tính (malignant) chỉ chiếm chưa đến 1\% tổng số mẫu. Sự chênh lệch này khiến các mô hình học máy thông thường có xu hướng thiên vị lớp đa số, dẫn đến độ chính xác cao trên bề mặt nhưng khả năng phát hiện các trường hợp ác tính rất thấp.
+
+Ngoài ra, dữ liệu lâm sàng được lưu ở dạng bảng trong bộ \ac{isic} 2024 có hiện tượng bị thiếu giá trị ở một số cột và các chỉ số \ac{tbp}, dù được trích xuất tự động, vẫn có thể bị ảnh hưởng bởi điều kiện chụp và thiết bị khác nhau. Do đó, việc xử lý và chuẩn hóa dữ liệu cần phải thực hiện một cách cẩn thận và là bước quan trọng trước khi đi vào huấn luyện mô hình.
+
+\section{Trí tuệ nhân tạo}
+    \subsection{Định nghĩa}
+Trí tuệ nhân tạo, hay có tên ngắn trong tiếng Anh là \ac{ai}, là lĩnh vực nghiên cứu nhằm xây dựng các hệ thống có khả năng mô phỏng trí thông minh và các chức năng nhận thức của con người như nhận diện hình ảnh, hiểu ngôn ngữ tự nhiên, lập luận hoặc đưa ra quyết định.
+
+Về cấu trúc, \ac{ai} là một khái niệm bao trùm, trong đó học máy - \ac{ml} là một nhánh con tập trung vào việc xây dựng hệ thống có khả năng tự cải thiện hiệu suất thông qua dữ liệu mà không cần lập trình thủ công cho từng quy tắc. Trong \ac{ml}, học sâu - \ac{dl} là một nhánh con sâu hơn nữa, dựa trên các mạng nơ-ron nhân tạo có nhiều lớp ẩn để tự động học các biểu diễn đặc trưng từ các dữ liệu thô.
+
+Ba loại \ac{ai} chính là:
+    \begin{itemize}
+        \item Trí tuệ nhân tạo hẹp - \ac{ani}.
+        \item Trí tuệ nhân tạo tổng quát - \ac{agi}.
+        \item Trí tuệ nhân tạo siêu việt - \ac{asi}.
+    \end{itemize}
+
+
+\ac{ani} được xem là một \ac{ai} “yếu”, trong khi hai loại còn lại được phân loại là các \ac{ai} “mạnh”. Chúng ta định nghĩa \ac{ai} yếu dựa trên khả năng hoàn thành một nhiệm vụ cụ thể, chẳng hạn như thắng một ván cờ hoặc nhận dạng một cá nhân cụ thể trong một loạt ảnh. Xử lý ngôn ngữ tự nhiên và thị giác máy tính, cho phép các công ty tự động hóa các tác vụ và là nền tảng của chatbot và trợ lý ảo như Siri và Alexa, là những ví dụ về \ac{ani} \cite{ibm2026aimldlnn}.
+
+Các dạng \ac{ai} mạnh hơn, như \ac{agi} và \ac{asi}, tích hợp các hành vi của con người một cách nổi bật hơn, chẳng hạn như khả năng diễn giải giọng điệu và cảm xúc. \ac{ai} mạnh được định nghĩa bởi khả năng của nó so với con người. \ac{agi} sẽ hoạt động ngang bằng với một người khác, trong khi \ac{asi}, còn được gọi là siêu trí tuệ, sẽ vượt trội hơn trí thông minh và khả năng của con người. Cả hai dạng \ac{ai} mạnh này đều chưa tồn tại, nhưng nghiên cứu trong lĩnh vực này vẫn đang tiếp diễn \cite{ibm2026aimldlnn}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.35]{img/AI_ML_DL_circles.jpeg}
+\caption{Mối quan hệ giữa trí tuệ nhân tạo, học máy và học sâu}
+\label{fig:ai_ml_dl}
+\end{figure}
+        
+    \subsection{Học máy}
+Học máy, hay còn được gọi là \ac{ml}, là một nhánh nhỏ của \ac{ai} cho phép tối ưu hóa. Khi được thiết lập đúng cách, nó sẽ giúp chúng ta đưa ra các dự đoán nhằm giảm thiểu sai sót phát sinh từ việc chỉ đoán mò. Nói một cách đơn giản, \ac{ml} có khả năng tự học hỏi dựa trên dữ liệu đưa vào mà không cần phải được lập trình cụ thể.
+
+Dựa trên cách dữ liệu huấn luyện được cung cấp, các thuật toán học máy thường được phân nhóm theo phương thức học:
+
+\begin{itemize}
+    \item \textbf{Học có giám sát (Supervised Learning)}: là phương pháp mà mô hình học máy được đào tạo dựa trên dữ liệu đã biết và có nhãn. Dữ liệu này bao gồm cả thông tin đầu vào và kết quả mong muốn. Khi mô hình học từ những ví dụ này, nó có thể tìm ra mối liên hệ giữa thông tin đầu vào và nhãn tương ứng. Thuật toán này còn được tiếp tục chia nhỏ ra thành hai loại chính: phân loại (classification) và hồi quy (regression).
+    
+    \item \textbf{Học không giám sát (Unsupervised Learning)}: là phương pháp học máy trong đó mô hình được huấn luyện trên tập dữ liệu không có nhãn. Thay vì tìm hiểu mối quan hệ giữa dữ liệu đầu vào và đầu ra như học có giám sát, mô hình sẽ tự động khám phá các đặc trưng, cấu trúc hoặc quy luật tiềm ẩn bên trong dữ liệu. Các bài toán học không giám sát được tiếp tục chia nhỏ thành hai loại: phân nhóm (clustering) và kết hợp (Association).
+    
+    \item \textbf{Học bán giám sát (Semi-supervised Learning)}: là phương pháp học máy sử dụng đồng thời dữ liệu đã được gán nhãn và dữ liệu chưa được gán nhãn trong quá trình huấn luyện mô hình. Trong thuật toán này, mô hình có thể cải thiện khả năng học và nâng cao hiệu suất dự đoán trong những trường hợp việc gán nhãn dữ liệu tốn kém hoặc khó thực hiện.
+    
+    \item \textbf{Học tăng cường (Reinforcement Learning)}: là bài toán mà trong đó tác nhân (agent) học cách đưa ra các hành động thông qua quá trình tương tác với môi trường.
+    
+\end{itemize}
+
+Bên cạnh đó, các thuật toán học máy cũng có thể được phân nhóm theo chức năng hoặc tác vụ đầu ra:
+\begin{itemize}
+    \item \textbf{Thuật toán hồi quy (Regression Algorithms)}: Dự đoán các giá trị liên tục dựa trên dữ liệu đầu vào.
+    
+    \item \textbf{Thuật toán phân loại (Classification Algorithms)}: Phân loại dữ liệu vào các nhóm hoặc lớp đã xác định trước.
+    
+    \item \textbf{Thuật toán học dựa trên mẫu (Instance-based Algorithms)}: Đưa ra dự đoán dựa trên sự tương đồng giữa các mẫu dữ liệu.
+    
+    \item \textbf{Thuật toán Bayes (Bayesian Algorithms)}: Áp dụng lý thuyết xác suất Bayes để thực hiện suy luận và dự đoán.
+    
+    \item \textbf{Thuật toán phân cụm (Clustering Algorithms)}: Nhóm các đối tượng dữ liệu có đặc điểm tương đồng mà không cần nhãn.
+    
+    \item \textbf{Thuật toán mạng nơ-ron nhân tạo (Artificial Neural Network Algorithms)}: Mô phỏng cách hoạt động của não bộ để học và biểu diễn dữ liệu phức tạp.
+    
+    \item \textbf{Thuật toán giảm chiều dữ liệu (Dimensionality Reduction Algorithms)}: Giảm số lượng đặc trưng nhưng vẫn giữ được phần lớn thông tin quan trọng.
+    
+    \item \textbf{Thuật toán học tổ hợp (Ensemble Algorithms)}: Kết hợp nhiều mô hình nhằm nâng cao độ chính xác và tính ổn định của dự đoán.
+\end{itemize}
+    
+    \subsection{Học sâu}
+Học sâu, hay còn được gọi là \ac{dl} là một nhánh của học máy dựa trên mạng nơ-ron nhân tạo - \ac{ann} với nhiều lớp ẩn xếp chồng lên nhau, cho phép mô hình tự động học các biểu diễn đặc trưng ở nhiều mức độ trừu tượng. 
+
+Không giống như học máy truyền thống thường dựa vào con người để trích xuất thủ công các đặc trưng từ dữ liệu, các mô hình học sâu thực hiện việc trích xuất đặc trưng tự động từ các dữ liệu thô. Một mạng học sâu thường bao gồm lớp đầu vào, các lớp ẩn và lớp đầu ra, trong đó các lớp ẩn đóng vai trò quan trọng trong việc học các biểu diễn ngày càng trừu tượng của dữ liệu thô nhằm hỗ trợ quá trình dự đoán hoặc phân loại.
+
+Các kiến trúc học sâu thường được phân nhóm theo loại dữ liệu đầu vào và cấu trúc mạng:
+\begin{itemize}
+    \item \textbf{Mạng mạng nơ-ron nhân tạo - \ac{ann}/Perceptron đa lớp - \ac{mlp}}: kiến trúc cơ bản nhất, gồm các lớp kết nối đầy đủ (fully connected), phù hợp với dữ liệu dạng bảng.
+    
+    \item \textbf{Mạng nơ-ron tích chập - \ac{cnn}}: khai thác cấu trúc không gian của dữ liệu dạng lưới như hình ảnh, thông qua các lớp tích chập và pooling.
+    
+    \item \textbf{Mạng nơ-ron hồi quy (\ac{rnn})}: xử lý dữ liệu dạng tuần tự như văn bản hoặc tín hiệu thời gian, thông qua cơ chế ghi nhớ trạng thái qua các bước thời gian. Tuy nhiên, \ac{rnn} truyền thống gặp khó khăn khi học các phụ thuộc dài hạn do vấn đề đạo hàm biến mất (vanishing gradient). Để giải quyết điểm yếu này, các biến thể mạnh mẽ hơn đã ra đời:
+        \begin{itemize}
+            \item \textbf{Mạng bộ nhớ ngắn hạn dài - \ac{lstm}}: thêm các cổng (gate) để kiểm soát việc lưu trữ hoặc loại bỏ thông tin.
+
+            \item \textbf{Đơn vị hồi quy có cổng - \ac{gru}}: kiến trúc tương tự \ac{lstm} nhưng đơn giản và tối ưu hơn về mặt tính toán.
+        \end{itemize}
+        
+    \item \textbf{Mạng Transformer}: dựa trên cơ chế tự chú ý (self-attention), hiện là kiến trúc nền tảng cho cả xử lý ngôn ngữ tự nhiên và một số mô hình xử lý ảnh hiện đại.
+    
+    \item \textbf{Mô hình sinh (Generative Models)}: như Autoencoder, mạng đối kháng tạo sinh - \ac{gan}, Diffusion Model - học phân phối dữ liệu để sinh ra mẫu mới.
+\end{itemize}
+
+Về chức năng ứng dụng, học sâu được sử dụng cho nhiều tác vụ như phân loại ảnh, phát hiện đối tượng), phân đoạn ảnh, xử lý ngôn ngữ tự nhiên, và sinh dữ liệu. 
+
+Trong khoá luận này, nhóm sinh viên đã đề xuất kết hợp mô hình \ac{cnn} (cho nhánh ảnh) và \ac{mlp} (cho nhánh dữ liệu lâm sàng dạng bảng). Đây chính là điểm khởi đầu để đi vào lý thuyết học sâu đa phương thức ở phần tiếp theo.
+
+\section{Học sâu đa phương thức}
+\label{sec:multimodal_theory}
+    \subsection{Khái niệm}
+ 
+Học sâu đa phương thức, trong tiếng anh còn được gọi là Multimodal Deep Learning, là một lĩnh vực nghiên cứu trong học sâu tập trung vào việc khai thác và kết hợp đồng thời nhiều loại dữ liệu (modalities) khác nhau, ví dụ như: ảnh, văn bản, tín hiệu sinh lý, dữ liệu bảng, ... Mục tiêu của phương pháp này là tận dụng thông tin bổ sung giữa các nguồn dữ liệu nhằm xây dựng các biểu diễn đặc trưng toàn diện và nâng cao hiệu quả của mô hình.
+
+Trong lĩnh vực y tế, học sâu đa phương thức đặc biệt phù hợp do dữ liệu lâm sàng thường tồn tại dưới nhiều dạng khác nhau. Một bệnh nhân có thể được mô tả thông qua hình ảnh y khoa, kết quả xét nghiệm, tiền sử bệnh và các chỉ số lâm sàng khác.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.75]{img/mul_ml_overview.png}
+\caption{Mô hình học sâu đa phương thức}
+\label{fig:mul_dl}
+\end{figure}
+
+Cụ thể hơn, một hệ thống học sâu đa phương thức bao gồm ba thành phần cốt lõi:
+ 
+\begin{itemize}
+
+    \item \textbf{Bộ mã hóa riêng biệt (Modality-specific Encoders)}: Mỗi modality được đưa qua một mạng nơ-ron chuyên biệt để ánh xạ dữ liệu thô vào không gian đặc trưng (feature space) biểu diễn ngữ nghĩa của nó. Ví dụ: CNN/ViT cho ảnh; Transformer cho văn bản; MLP hoặc TabNet cho dữ liệu bảng.
+ 
+    \item \textbf{Cơ chế hợp nhất (Fusion Mechanism)}: Phối hợp các vector đặc trưng từ các encoder để tạo ra biểu diễn hợp nhất (fused representation) chứa thông tin bổ trợ lẫn nhau từ nhiều nguồn. Cơ chế này quyết định khi nào và như thế nào các modality được kết hợp.
+ 
+    \item \textbf{Đầu dự đoán chung (Shared Prediction Head)}: Sử dụng biểu diễn hợp nhất để đưa ra dự đoán cuối cùng cho tác vụ đích (phân loại, hồi quy, phân đoạn...).
+    
+\end{itemize}
+  
+Trong phạm vi đề tài này, nhóm sinh viên kết hợp hai loại dữ liệu: ảnh da liễu và dữ liệu lâm sàng dạng bảng.
+
+\subsection{Các kiến trúc học sâu nền tảng}
+\label{sec:backbone_theory}
+
+\subsubsection{EfficientNet-B3}
+ 
+Mạng nơ-ron tích chập — \ac{cnn}, là kiến trúc nền tảng cho các bài toán phân tích hình ảnh y tế, nhờ khả năng khai thác tính bất biến dịch chuyển (translation invariance) và học biểu diễn đặc trưng theo cấu trúc phân cấp. Các đặc trưng mức thấp như cạnh, kết cấu được trích xuất ở các lớp nông, trong khi các đặc trưng mức cao như hình dạng và bố cục tổng thể được hình thành ở các lớp sâu hơn.
+
+Tuy nhiên, việc cải thiện độ chính xác của \ac{cnn} thường gắn với việc mở rộng một trong ba chiều của mạng: độ rộng (width), độ sâu (depth), hoặc độ phân giải đầu vào (resolution), và phần lớn các kiến trúc trước đây chỉ điều chỉnh một chiều duy nhất theo cách thủ công. Trên cơ sở đó, EfficientNet \cite{tan2019efficientnet} đề xuất một hướng tiếp cận khác, gọi là Compound Scaling, trong đó ba chiều này được mở rộng đồng thời theo một tỉ lệ cố định, thông qua một hệ số mở rộng tổng hợp $\phi$
+ 
+\begin{equation}
+    \text{width} \propto \alpha^\phi, \quad \text{depth} \propto \beta^\phi, \quad \text{resolution} \propto \gamma^\phi \quad \text{s.t.}\ \alpha \cdot \beta^2 \cdot \gamma^2 \approx 2
+\end{equation}
+
+Trong đó $\alpha$, $\beta$, $\gamma$ là các hằng số được xác định bằng grid search trên mô hình cơ sở EfficientNet-B0, còn $\phi$ là hệ số do người thiết kế lựa chọn tuỳ theo nguồn tài nguyên tính toán cho phép.
+
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.55]{img/compound_scaling.png}
+\caption{Compound Scaling}
+\label{fig:compound_scaling}
+\end{figure}
+ 
+EfficientNet-B3 là một mô hình mạng nơ-ron tích chập (CNN) thuộc họ EfficientNet, được đề xuất bởi nghiên cứu \cite{tan2019efficientnet}. Mô hình này được thiết kế với mục đích đạt được sự cân bằng giữa độ chính xác và chi phí tính toán thông qua phương pháp Compound Scaling, tức là mở rộng đồng thời chiều sâu (depth), chiều rộng (width) và độ phân giải ảnh đầu vào (resolution).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{img/efficientnet-b3-arch.png}
+    \caption{Kiến trúc của EfficientNet-B3}
+    \label{fig:efficientnet_b3_arch}
+\end{figure}
+
+
+Đây là mô hình được nhóm sinh viên sử dụng trong đề tài. Nhờ khả năng khai thác đặc trưng hiệu quả với chi phí tính toán hợp lý, EfficientNet-B3 được sử dụng rộng rãi làm mạng backbone trong các bài toán phân loại và phân tích ảnh, đặc biệt trong lĩnh vực ảnh y tế.
+
+\subsubsection{\ac{mlp}}
+ 
+Mạng perceptron đa lớp (Multilayer Perceptron - \ac{mlp}) là một loại mạng nơ-ron nhân tạo, được cấu trúc từ nhiều lớp nơ-ron liên kết với nhau. Thông thường, \ac{mlp} bao gồm ba loại lớp chính: lớp đầu vào, lớp ẩn và lớp đầu ra. Đặc điểm nổi bật của \ac{mlp} là tính phi tuyến tính, cho phép nó học hỏi từ các mối quan hệ phức tạp giữa các biến.
+
+Một trong những đặc điểm nổi bật của \ac{mlp} là khả năng học tốt các mối quan hệ phi tuyến. Mạng này có thể tìm ra mẫu trong dữ liệu mà không cần phải xác định rõ ràng trước đó. Bằng cách sử dụng các hàm kích hoạt phi tuyến, \ac{mlp} có thể tối ưu hóa quy trình học tập và tăng cường khả năng dự đoán.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.75\textwidth]{img/mlp-arch.png}
+    \caption{Mạng perceptron đa lớp}
+    \label{fig:mlp_arch}
+\end{figure}
+ 
+Đối với các đặc trưng lâm sàng dạng bảng, mô hình \ac{mlp} được sử dụng như một kiến trúc nền tảng nhằm học và biểu diễn mối quan hệ phi tuyến giữa các biến đầu vào. Thông qua quá trình học, mô hình có khả năng tổng hợp các thông tin lâm sàng thành một biểu diễn tiềm ẩn (latent representation) phản ánh mức độ nguy cơ của bệnh lý.
+
+Bên cạnh đó, các kỹ thuật hỗ trợ trong quá trình huấn luyện được xem xét nhằm cải thiện tính ổn định và khả năng tổng quát hóa của mô hình, đặc biệt trong bối cảnh dữ liệu y tế thường không cân bằng và có nguy cơ quá khớp cao.
+
+\subsection{Chiến lược hợp nhất}
+\label{subsec:fusion_strategies}
+ 
+Hợp nhất dữ liệu (data fusion), là một kỹ thuật được sử dụng trong học sâu nhằm kết hợp các dữ liệu từ nhiều nguồn khác nhau để tạo ra những thông tin chi tiết chính xác, đầy đủ và hữu ích hơn so với những thông tin thu được từ các tập dữ liệu riêng lẻ.
+
+Thiết kế các chiến lược này rất quan trọng để tận dụng thông tin bổ sung và giải quyết khoảng cách không đồng nhất giữa các phương thức để đạt được hiệu suất cũng như khả năng khái quát hóa cao hơn trên nhiều lĩnh vực khác nhau, đăc biệt là trong lĩnh vực chăm sóc sức khỏe.
+
+Ba chiến lược hợp nhất phổ biến bao gồm:
+ 
+\begin{itemize}
+    \item \textbf{Early Fusion}: Kết hợp các phương thức ở đầu vào trước khi đưa vào mô hình. Đơn giản nhưng đòi hỏi các đặc trưng đã được biểu diễn trong cùng không gian.
+    
+    \item \textbf{Late Fusion}: Mỗi phương thức có mô hình riêng, kết hợp ở lớp ra (averaging, voting). Linh hoạt nhưng không học được tương tác giữa các modality.
+    
+    \item \textbf{Intermediate Fusion (Concatenate/Attention)}: Kết hợp ở tầng đặc trưng trung gian. Đây là phương pháp được sử dụng trong đề tài này. Cho phép học tương tác giữa ảnh và dữ liệu dạng bảng trong không gian đặc trưng chung.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=1.45]{img/Overview-of-different-fusion-strategies-for-multimodal-data-Early-fusion-model-Left.png}
+\caption{Ba chiến lược hợp nhất}
+\label{fig:fusion}
+\end{figure}
+
+\section{Xử lý mất cân bằng dữ liệu}
+\label{sec:imbalance_theory}
+ 
+\subsection{Vấn đề mất cân bằng trong y tế}
+
+Mất cân bằng dữ liệu là hiện tượng phân bố số lượng mẫu giữa các lớp trong tập dữ liệu không đồng đều, trong đó lớp đa số (majority class) chiếm tỷ lệ lớn số mẫu, còn lớp thiểu số (minority class) chỉ chiếm một tỉ lệ rất nhỏ. Đây là một trong những thách thức phổ biến và lâu dài trong lĩnh vực khai phá dữ liệu và học máy, xuất hiện rộng rãi trong các bài toán thực tế như phát hiện gian lận, chẩn đoán y tế và phát hiện lỗi \cite{chen2024imbalanced}.
+
+\begin{equation}
+IR = \frac{N_{\text{majority}}}{N_{\text{minority}}}
+\end{equation}
+
+Nếu như phân bố các lớp không đồng đều sẽ khiến các thuật toán học máy/học sâu vốn được huấn luyện theo nguyên tắc tối thiểu hoá lỗi tổng thể sẽ có xu hướng thiên lệch về lớp đa số \cite{chen2024imbalanced}. Hệ quả là mô hình có thể đạt độ chính xác rất cao trên lý thuyết, nhưng về mặt thực tế lại mất khả năng nhận diện các mẫu thuộc lớp thiểu số.
+ 
+Trong bộ dữ liệu \ac{isic} 2024 được sử dụng cho đề tài này, tỉ lệ mẫu thuộc lớp Malignant chỉ chiếm khoảng 0.10\% (393 trên tổng số 401.059 mẫu ảnh da liễu), tương ứng với $IR \approx 1000{:}1$. Với mức độ mất cân bằng nghiêm trọng như vậy, các mô hình học máy truyền thống sẽ thiên lệch về lớp đa số (Benign) và cho kết quả về lớp thiểu số (Malignant) rất thấp. Trong bối cảnh chẩn đoán y tế, điều này tiềm ẩn nguy cơ lâm sàng nghiêm trọng, vì các ca ung thư thực sự có thể bị bỏ sót.
+ 
+\subsection{Các kỹ thuật xử lý}
+    \subsubsection{Oversampling}
+Đây là kỹ thuật can thiệp ở cấp độ dữ liệu, nhằm tăng số lượng mẫu thuộc lớp thiểu số trước khi đưa vào huấn luyện, có thể thực hiện bằng cách lấy mẫu lặp lại hoặc tạo mẫu tổng hợp thông qua nội suy giữa các mẫu lân cận, điển hình là \ac{smote} \cite{chawla2002smote}.
+
+Mục tiêu là giúp mô hình được "học" lớp thiểu số đủ nhiều trong quá trình huấn luyện, tránh tình trạng bị chi phối hoàn toàn bởi lớp đa số. Trong đề tài, Oversampling đưa tỉ lệ Malignant từ 0.098\% lên 25\% trong tập huấn luyện.
+
+    \subsubsection{Class Weight}
+Khác với Oversampling, kỹ thuật này không thay đổi dữ liệu mà can thiệp ở cấp độ thuật toán, bằng cách tăng hệ số phạt (penalty weight) cho lớp thiểu số trong hàm mất mát. Trọng số được tính theo: $w_1 = (n_{\text{neg}}/n_{\text{pos}}) \times 1.2$, với hệ số 1.2 thay vì 1.5 để tránh triple-penalty khi kết hợp với Focal Loss.
+    
+    \subsubsection{Focal Loss}
+Nghiên cứu \cite{lin2017focal} đề xuất ban đầu cho bài toán phát hiện đối tượng với mất cân bằng lớp cực độ, Focal Loss là một biến thể của Cross-Entropy nhằm giảm trọng số đóng góp của các mẫu đã phân loại tốt, từ đó tập trung quá trình học vào các mẫu khó.
+
+\begin{equation}
+    \text{FL}(p_t) = -\alpha_t (1-p_t)^\gamma \log(p_t)
+\end{equation}
+
+Với $\gamma$=2.0 (focusing parameter) và $\alpha$=0.75 (lớp Malignant). Mẫu được phân loại tốt ($p_t \to 1$) nhận trọng số nhỏ, mẫu khó ($p_t \to 0$) nhận trọng số lớn.
+    
+    \subsubsection{Threshold Tuning}
+Sau khi huấn luyện, mô hình phân loại nhị phân thường dùng ngưỡng mặc định 0.5 để quyết định nhãn cuối cùng từ xác suất dự đoán. Với dữ liệu mất cân bằng, ngưỡng 0.5 thường khiến mô hình thiên về lớp đa số (lành tính), bỏ sót nhiều ca ác tính. Threshold Tuning can thiệp ở cấp độ quyết định. 
+
+Trong đề tài, ngưỡng được tìm qua Grid Search trong khoảng $[0.05, 0.95]$ với bước 0.01, kèm ràng buộc Recall $\geq 0.60$. Đảm bảo mô hình không bỏ sót quá nhiều ca ác tính, một yêu cầu quan trọng về mặt lâm sàng.
+
+\section{Chỉ số đánh giá mô hình học sâu đa phương thức}
+\label{sec:metrics_theory}
+
+\subsection{Ma trận nhầm lẫn}
+
+Ma trận nhầm lẫn, hay còn được gọi là Confusion Matrix, là một bảng được sử dụng để đánh giá hiệu suất của mô hình phân loại. Nó so sánh các dự đoán của mô hình với dữ liệu thực tế, chia kết quả thành bốn  \cite{ibm_confusion_matrix}: 
+\begin{itemize}
+    \item \textbf{True Positive (TP)}: số trường hợp dương tính được nhận diện đúng bởi mô hình.
+    
+    \item \textbf{False Positive (FP)}: số trường hợp âm tính bị nhận diện nhầm là dương tính.
+    
+    \item \textbf{False Negative (FN)}: số trường hợp dương tính bị nhận diện nhầm là âm tính.
+    
+    \item \textbf{True Negative (TN)}: số trường hợp âm tính được nhận diện đúng bởi mô hình.
+\end{itemize}
+
+Mặc dù độ chính xác về mặt tổng thể rất hữu ích, nhưng nó vẫn có thể gây hiểu nhầm trên các tập dữ liệu không cân bằng. Ma trận nhầm lẫn sẽ cho thấy chính xác của mô hình đang mắc lỗi ở đâu cho dù đó là tạo ra cảnh báo sai hay bỏ sót các trường hợp quan trọng.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.15]{img/confussion_matrix.png}
+\caption{Ảnh minh hoạ ma trận nhầm lẫn}
+\label{fig:confussion_matrix}
+\end{figure}
+
+\subsection{AUC-ROC}
+
+AUC-ROC là một chỉ số đánh giá hiệu năng của mô hình phân loại nhị phân, được tính bằng diện tích nằm dưới đường cong \ac{roc}. Đường cong ROC biểu diễn mối quan hệ giữa tỷ lệ dự đoán dương tính đúng (\ac{tpr}) và tỷ lệ dự đoán dương tính giả (\ac{fpr}) tại nhiều ngưỡng phân loại khác nhau.
+
+\begin{equation}
+    TPR = \frac{TP}{TP + FN}, \qquad FPR = \frac{FP}{FP + TN}
+\end{equation}
+
+\ac{auc}, là diện tích dưới đường cong \ac{roc} đại diện cho xác suất mô hình, nếu được cung cấp một ví dụ dương tính và âm tính được chọn ngẫu nhiên, sẽ xếp hạng dương tính cao hơn âm tính. Giá trị \ac{auc} càng cao cho thấy mô hình càng có khả năng phân biệt tốt giữa các lớp dữ liệu \cite{google_roc_auc}. Giá trị \ac{auc} nằm trong khoảng $[0, 1]$: $AUC = 1$ tương ứng với một bộ phân loại hoàn hảo, $AUC = 0.5$ tương ứng với một bộ phân loại ngẫu nhiên (random guessing), và $AUC < 0.5$ cho thấy mô hình hoạt động kém hơn ngẫu nhiên.
+
+Trong đề tài, chỉ số AUC-ROC: $P(\text{score}_{\text{Malignant}} > \text{score}_{\text{Benign}})$ được dùng để đo khả năng phân biệt tổng thể không phụ thuộc ngưỡng. Phù hợp khi so sánh mô hình nhưng không phản ánh hiệu năng thực tế với dữ liệu mất cân bằng.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.35]{img/auc_abc.png}
+\caption{Ảnh minh hoạ AUC-ROC}
+\label{fig:uc_abc}
+\end{figure}
+
+\subsection{pAUC}
+
+Trong một số bài toán, vùng \ac{fpr} thấp có ý nghĩa quan trọng hơn so với toàn bộ đường cong \ac{roc}, ví dụ trong các bài toán phát hiện bất thường (anomaly detection) nơi tỷ lệ báo động giả (false alarm) cần được giữ ở mức rất thấp. Trong học máy, \ac{pauc} là một chỉ số hiệu suất dành cho các bộ phân loại nhị phân, nó đo diện tích dưới đường cong \ac{roc} chỉ trong một phạm vi \ac{fpr} cụ thể, có thể chấp nhận được. Nó rất cần thiết đối với các tập dữ liệu mất cân bằng nghiêm trọng, nơi chỉ có tỷ lệ dương tính giả thấp mới được chấp nhận.
+ 
+Đây chính là chỉ số chính của bộ dữ liệu \ac{isic} 2024. \ac{pauc} đo diện tích dưới đường \ac{roc} trong vùng \ac{tpr} $\geq$ 80\%, chuẩn hóa về thang $[0, 0.2]$:
+\begin{equation}
+    \text{pAUC} = \int_{\text{TPR} \geq 0.8} \text{AUC}(\text{FPR}, \text{TPR}) \, d\text{FPR}
+\end{equation}
+
+\ac{pauc} đảm bảo mô hình đạt Recall $\geq$ 80\% trước khi xem xét \ac{fpr}, phản ánh yêu cầu lâm sàng thực tế trong sàng lọc ung thư.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.35]{img/pauc.png}
+\caption{Ảnh minh hoạ pAUC}
+\label{fig:pauc}
+\end{figure}
+ 
+\subsection{Recall}
+
+Recall (Độ nhạy / Độ phủ), hay còn được gọi là Sensitivity hoặc \ac{tpr}, đo tỷ lệ các mẫu dương tính thực tế được mô hình phát hiện đúng. Chỉ số này phản ánh khả năng "không bỏ sót" của mô hình, càng cao thì số trường hợp positive bị bỏ lọt càng ít \cite{google_accuracy_precision_recall_f1}.
+
+\begin{equation}
+    \text{Recall} = \frac{TP}{TP + FN}
+\end{equation}
+
+Trong một tập dữ liệu không cân bằng, nơi số lượng trường hợp dương tính thực tế rất thấp, Recall là một chỉ số có ý nghĩa hơn Accuracy vì nó đo lường khả năng của mô hình trong việc xác định chính xác tất cả các trường hợp dương tính. 
+
+Trong đề tài, Recall là tỉ lệ ca Malignant được phát hiện đúng. Ưu tiên cao nhất trong lâm sàng vì nếu bỏ sót u hắc tô (melanoma) có thể gây tử vong. Lưu ý, Accuracy bị loại bỏ hoàn toàn khỏi bộ đánh giá vì với 99.9\% lành tính, mô hình luôn đoán lành tính đạt Accuracy = 99.9\% nhưng Recall = 0, kết quả bị vô nghĩa trong lâm sàng.
+
+\subsection{Precision}
+Precision (Độ chính xác) đo tỷ lệ các mẫu được mô hình dự đoán là dương tính mà thực sự đúng là dương tính. Chỉ số này phản ánh mức độ "tin cậy" của các dự đoán dương tính, càng cao thì tỷ lệ báo động giả càng thấp \cite{google_accuracy_precision_recall_f1}.
+
+\begin{equation}
+    \text{Precision} = \frac{TP}{TP + FP}
+\end{equation}
+
+Trong đề tài này, Precision phản ánh tỷ lệ các trường hợp được mô hình dự đoán là ác tính thực sự thuộc lớp ác tính. Chỉ số này thể hiện mức độ tin cậy của các dự đoán dương tính và có ý nghĩa quan trọng trong việc kiểm soát số lượng cảnh báo giả. 
+
+Precision cao giúp giảm các trường hợp chẩn đoán nhầm bệnh nhân khỏe mạnh thành mắc bệnh, từ đó hạn chế các xét nghiệm không cần thiết, giảm chi phí và tối ưu hóa việc sử dụng nguồn lực y tế.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.075]{img/recall-precision.png}
+\caption{Ảnh minh hoạ Recall và Precision}
+\label{fig:recall-precision}
+\end{figure}
+
+\subsection{F1-score}
+
+F1-Score là trung bình điều hòa của Precision và Recall, được tính bởi công thức:
+\begin{equation}
+    F1 = 2 \times \frac{\text{precision} \times \text{recall}}{\text{precision} + \text{recall}} = \frac{2TP}{2TP + FP + FN}
+\end{equation}
+
+Chỉ số F1-score cân bằng tầm quan trọng của Precision và Recall, và được ưu tiên hơn độ chính xác tổng thể (Accuracy) đối với các tập dữ liệu không cân bằng. Khi cả Precision và Recall đều đạt điểm tuyệt đối 1.0, F1-score cũng sẽ đạt điểm tuyệt đối 1.0. Nói chi tiết hơn, khi Precision và Recall có giá trị gần nhau, F1-score sẽ gần bằng giá trị của chúng. Khi Precision và Recall cách xa nhau, F1-score sẽ tương tự như chỉ số nào có giá trị thấp hơn.
+ 
+Trong đề tài, F1-score đóng vai trò là trung bình điều hòa của Precision và Recall, đánh giá cân bằng tổng thể hiệu năng lớp thiểu số.
+ 
+\section{Trí tuệ nhân tạo có khả năng giải thích}
+\label{sec:xai_theory}
+\subsection{Vấn đề "hộp đen"}
+
+Trong khoa học máy tính, các thuật ngữ  như black-box, gray-box và white-box được sử dụng để chỉ các mức độ "đóng" hay mức độ có thể quan sát được của các thành phần bên trong một hệ thống.
+
+\begin{itemize}
+    \item \textbf{White-box (Hộp trắng)}: Là các mô hình học máy đơn giản có khả năng tự diễn giải và dễ dàng để con người hiểu được logic bên trong. Mặc dù tính minh bạch cao, chúng lại có độ chính xác thấp hơn nên thường không được sử dụng trong các ứng dụng đời sống hàng ngày.
+    
+    \item \textbf{Gray-box (Hộp xám)}: Là các mô hình mang lại sự cân bằng tốt giữa khả năng diễn giải và độ chính xác. Người dùng có thể diễn giải quyết định ở một mức độ nhất định nếu hệ thống được thiết kế cẩn thận, do đó chúng có thể được ứng dụng trong các lĩnh vực quan trọng.
+
+    \item \textbf{Black-box (Hộp đen)}: Cung cấp độ chính xác rất cao nhưng lại thiếu khả năng diễn giải và giải thích. Vì con người không thể kiểm tra logic bên trong để hiểu được quyết định của mô hình, các hệ thống "hộp đen" gặp khó khăn để được tin tưởng và áp dụng vào các ứng dụng mang tính rủi ro cao hoặc hệ thống ra quyết định quan trọng \cite{xai_2023101805}.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.85]{img/box.jpg}
+\caption{So sánh mô hình white-box, gray-box và black-box}
+\label{fig:box}
+\end{figure}
+
+\subsection{Định nghĩa}
+
+Trí tuệ nhân tạo có khả năng giải thích, hay \ac{xai}, là quá trình làm rõ các cơ chế ra quyết định của các mô hình học máy. Nó giúp người dùng hiểu tại sao các mô hình \ac{ai} lại đưa ra một quyết định cụ thể bằng cách cung cấp các bản tóm tắt hoặc diễn giải toán học mối liên hệ giữa đầu vào và đầu ra \cite{xai_2023101805}.
+
+Mục tiêu cốt lõi của \ac{xai} là thu được các mô hình mà con người có thể diễn giải được mà không làm giảm hiệu suất, đặc biệt quan trọng đối với các ứng dụng trong các lĩnh vực nhạy cảm như quân sự, ngân hàng và y tế. \ac{xai} được phát triển để hướng tới các mục tiêu cụ thể sau:
+\begin{itemize}
+    \item Tăng cường sự lý giải, khả năng kiểm soát, khả năng cải thiện và khám phá các kiến thức mới.
+    
+    \item Trao quyền cho các cá nhân để chống lại mọi hậu quả tiêu cực của hệ thống ra quyết định tự động và hỗ trợ họ đưa ra những lựa chọn sáng suốt hơn.
+    
+    \item Nâng cao các tiêu chuẩn công nghiệp cho các sản phẩm tích hợp AI, từ đó cải thiện niềm tin của doanh nghiệp và người tiêu dùng vào công nghệ \cite{xai_2023101805}.
+\end{itemize}
+
+Ở phần sau bao gồm các kỹ thuật \ac{xai} được sử dụng để giải quyết "vấn đề hộp đen", nhằm mục đích tạo ra các mô hình học máy có sự cân bằng tốt giữa tính minh bạch (khả năng diễn giải) và độ chính xác.
+
+\subsection{Grad-CAM}
+
+Kĩ thuật \ac{gradcam} là một kỹ thuật tạo ra giải thích trực quan cho các quyết định của mô hình \ac{cnn}. Phương pháp này sử dụng thông tin gradient của một lớp mục tiêu (target class) lan truyền ngược tới lớp tích chập cuối cùng của mạng, từ đó tạo ra một bản đồ định vị thô (coarse localization map) làm nổi bật các vùng trong ảnh đầu vào có ảnh hưởng lớn nhất đến dự đoán của mô hình cho lớp đó \cite{selvaraju2017gradcam}.
+ 
+\ac{gradcam} \cite{selvaraju2017gradcam} tạo bản đồ nhiệt bằng cách tính gradient của điểm lớp đích theo bản đồ đặc trưng (feature map) của lớp tích chập cuối:
+\begin{equation}
+    \quad \alpha_k^c = \frac{1}{Z} \sum_{i,j} \frac{\partial y^c}{\partial A^k_{ij}}, 
+    L_{\text{Grad-CAM}}^c = \text{ReLU}\left(\sum_k \alpha_k^c A^k\right), 
+\end{equation}
+
+Kết quả của $L_{Grad-CAM}^{c}$ là một bản đồ nhiệt (heatmap) có cùng kích thước với feature map đầu vào để trực quan
+hóa vùng tổn thương mà mô hình tập trung khi đưa ra quyết định
+ 
+\subsection{SHAP DeepExplainer}
+
+\ac{shap} là một phương pháp lý thuyết trò chơi để giải thích kết quả đầu ra của bất kỳ mô hình học máy nào. Nó kết nối việc phân bổ tín dụng tối ưu với các giải thích cục bộ bằng cách sử dụng các giá trị Shapley cổ điển từ lý thuyết trò chơi và các phần mở rộng liên quan của chúng \cite{shap_docs}.
+
+\ac{shap} \cite{lundberg2017shap} dựa trên giá trị Shapley trong lý thuyết trò chơi, coi mỗi đặc trưng đầu vào như một "người chơi" cùng đóng góp vào kết quả dự đoán của mô hình. Đóng góp của từng đặc trưng $i$ được tính bằng trung bình mức thay đổi của đầu ra mô hình khi thêm đặc trưng $i$ vào các tổ hợp đặc trưng khác nhau:
+\begin{equation}
+    \phi_i = \sum_{S \subseteq F \setminus \{i\}} \frac{|S|!(|F|-|S|-1)!}{|F|!} \left[f(S \cup \{i\}) - f(S)\right]
+\end{equation}
+trong đó $F$ là tập toàn bộ đặc trưng, $S$ là một tập con không chứa $i$, và $f(S)$ là đầu ra của mô hình khi chỉ sử dụng các đặc trưng trong $S$.
+
+Trong đề tài, SHAP DeepExplainer được áp dụng cho nhánh tabular, hiển thị Waterfall Plot (cấp độ mẫu) và Bar Summary Plot (top-10 đặc trưng quan trọng toàn cục).
+ 
+\section{Data Drift}
+\label{sec:drift_theory}
+ 
+Suy giảm dữ liệu, hay data drift, đề cập đến sự khác biệt giữa dữ liệu được sử dụng để huấn luyện một mô hình học máy và dữ liệu mà mô hình tiếp nhận khi vận hành trong thực tế \cite{sahiner2023datadrift}. Trong các hệ thống học máy y tế, hiện tượng này có thể xuất hiện dưới nhiều dạng khác nhau, bao gồm: sự khác biệt giữa dữ liệu được lấy mẫu để huấn luyện và dữ liệu thực tế trong môi trường lâm sàng; sự khác biệt về quy trình hoặc bối cảnh sử dụng y tế giữa giai đoạn huấn luyện và giai đoạn triển khai; và những thay đổi theo thời gian về đặc điểm dân số bệnh nhân, mô hình bệnh tật, cũng như cách thức thu thập dữ liệu \cite{sahiner2023datadrift}.
+
+Ba loại drift chính:
+ 
+\begin{itemize}
+    \item \textbf{Feature drift}: Phân phối đặc trưng đầu vào thay đổi.
+    \item \textbf{Concept drift}: Quan hệ giữa đầu vào và nhãn thay đổi.
+    \item \textbf{Prediction drift}: Phân phối dự đoán của mô hình thay đổi.
+\end{itemize}
+ 
+% \textbf{KS-test (Kolmogorov-Smirnov test)}: Kiểm định phi tham số so sánh hai phân phối. $H_0$: hai mẫu có cùng phân phối. $p$-value < 0.05 → drift được phát hiện.
+ 
+%\textbf{PSI (Population Stability Index)}: Đo mức độ thay đổi phân phối giữa baseline và current: PSI < 0.10 (bình thường), 0.10 – 0.25 (cảnh báo), > 0.25 (nguy hiểm, cần tái huấn luyện).
+
+\section{MLOps}
+\subsection{Định nghĩa}
+Vận hành máy học, hay \ac{mlops}, là một tập hợp các phương pháp tự động hóa và đơn giản hóa quy trình làm việc và triển khai máy học. Máy học và \ac{ai} là những khả năng cốt lõi mà chúng ta có thể triển khai để giải quyết các vấn đề phức tạp trong thế giới thực và mang lại giá trị cho người dùng \cite{aws_mlops}. 
+
+\ac{mlops} là một văn hóa và phương pháp học máy thống nhất việc phát triển ứng dụng với việc triển khai và vận hành hệ thống. Nhóm sinh viên sử dụng \ac{mlops} trong đề tài này để tự động hóa và chuẩn hóa các quy trình trong toàn bộ vòng đời của học máy. Các quy trình này bao gồm phát triển mô hình, kiểm thử, tích hợp, phát hành và quản lý cơ sở hạ tầng.
+
+\subsection{Phân biệt MLOps và DevOps}
+\ac{mlops} được phát triển dựa trên các nguyên lý của DevOps nhằm tự động hóa và tối ưu hóa vòng đời của các hệ thống học máy. Tương tự DevOps, MLOps áp dụng các thực hành như \ac{ci} và \ac{cd} để rút ngắn thời gian phát triển, tăng tốc độ triển khai và nâng cao độ tin cậy của hệ thống. Tuy nhiên, \ac{mlops} phải xử lý thêm nhiều thành phần đặc thù của học máy như dữ liệu, mô hình và quy trình huấn luyện.
+
+Khác với DevOps, nơi trọng tâm chủ yếu là mã nguồn và ứng dụng phần mềm, \ac{mlops} yêu cầu kiểm thử không chỉ mã nguồn mà còn dữ liệu và chất lượng mô hình. Bên cạnh đó, quá trình triển khai trong \ac{mlops} thường bao gồm các pipeline huấn luyện, đánh giá và cập nhật mô hình tự động thay vì chỉ triển khai một dịch vụ phần mềm đơn lẻ. Ngoài \ac{ci} và \ac{cd}, \ac{mlops} còn bổ sung \ac{ct}, cho phép mô hình được tái huấn luyện và cập nhật tự động khi dữ liệu thay đổi. Điều này giúp duy trì hiệu năng của mô hình trong môi trường thực tế, nơi dữ liệu và hành vi người dùng luôn biến động theo thời gian \cite{google_mlops_cd}.
+
+\subsection{Các cách triển khai MLOps}
+
+Có ba cấp độ triển khai \ac{mlops}, tùy thuộc vào mức độ hoàn thiện tự động hóa:
+\begin{itemize}
+    \item \textbf{\ac{mlops} cấp độ 0 - Quy trình thủ công}: Toàn bộ quy trình học máy, từ chuẩn bị dữ liệu, huấn luyện, đánh giá đến triển khai mô hình, được thực hiện thủ công. Các nhà khoa học dữ liệu và kỹ sư vận hành làm việc tách biệt, việc cập nhật mô hình diễn ra không thường xuyên và hầu như chưa áp dụng các quy tắc \ac{cicd}.
+    
+    \item \textbf{\ac{mlops} cấp độ 1 - Tự động hóa pipeline \ac{ml}}: Quy trình huấn luyện và triển khai được tự động hóa thông qua các pipeline \ac{ml}. Hệ thống có khả năng tái huấn luyện mô hình khi xuất hiện dữ liệu mới, hỗ trợ triển khai liên tục dịch vụ dự đoán, đồng thời cải thiện khả năng tái sử dụng thành phần, quản lý đặc trưng và theo dõi siêu dữ liệu.
+    
+    \item \textbf{\ac{mlops} cấp độ 2 - Tự động hóa pipeline \ac{cicd}}: Toàn bộ vòng đời mô hình được tự động hóa, bao gồm xây dựng, kiểm thử, huấn luyện, triển khai và giám sát. Hệ thống hỗ trợ thử nghiệm liên tục, quản lý nhiều mô hình thông qua Model Registry, sử dụng các công cụ điều phối pipeline và có khả năng cập nhật mô hình thường xuyên trên quy mô lớn \cite{google_mlops_cd}.
+\end{itemize}
+
+\section{Hạ tầng dưới dạng mã}
+\subsection{Định nghĩa}
+Cơ sở hạ tầng dưới dạng mã - \ac{iac} là một mô hình phổ biến để quản lý cơ sở hạ tầng bằng các tệp cấu hình thay vì thông qua giao diện người dùng đồ họa hoặc các chuỗi lệnh thủ công. Nó cho phép chúng ta xây dựng, thay đổi và quản lý cơ sở hạ tầng của mình một cách an toàn, nhất quán, có thể theo dõi và lặp lại bằng cách xác định cấu hình tài nguyên mà các nhà phát triển có thể quản lý phiên bản, tái sử dụng và chia sẻ. Cơ sở hạ tầng dưới dạng mã có thể được triển khai một cách bất biến hoặc thay đổi tại chỗ mà không cần triển khai lại \cite{hashicorp_iac}.
+
+
+\subsection{Terraform}
+
+Terraform là công cụ cung cấp cơ sở hạ tầng dưới dạng mã được sử dụng phổ biến nhất, thuộc sở hữu của HashiCorp \cite{hashicorp_terraform_iac}. Công cụ này cho phép các nhà phát triển định nghĩa tài nguyên và cơ sở hạ tầng trong các tệp cấu hình khai báo dễ đọc, và quản lý vòng đời của cơ sở hạ tầng. Sử dụng Terraform có một số lợi thế so với việc quản lý cơ sở hạ tầng thủ công:
+\begin{itemize}
+    \item Terraform có thể quản lý cơ sở hạ tầng trên nhiều nền tảng đám mây.
+    
+    \item Ngôn ngữ cấu hình dễ đọc giúp chúng ta viết mã cơ sở hạ tầng nhanh chóng.
+    
+    \item Trạng thái của Terraform cho phép theo dõi các thay đổi tài nguyên trong suốt quá trình triển khai.
+    
+    \item Chúng ta có thể lưu trữ cấu hình của hạ tầng vào hệ thống kiểm soát phiên bản để hợp tác giữa các thành viên trong nhóm trên cơ sở hạ tầng.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.85]{img/terraform-workflow.png}
+\caption{Chuẩn hoá quy trình làm việc với Terraform}
+\label{fig:box}
+\end{figure}
+
+Để triển khai cơ sở hạ tầng bằng Terraform, chúng ta cần:
+\begin{itemize}
+    \item \textbf{Xác định phạm vi (Scope):} Xác định các thành phần hạ tầng cần triển khai cho hệ thống.
+    
+    \item \textbf{Xây dựng cấu hình (Author):} Mô tả hạ tầng dưới dạng mã nguồn bằng ngôn ngữ \ac{hcl} của Terraform.
+    
+    \item \textbf{Khởi tạo (Initialize):} Tải về các provider và thiết lập môi trường Terraform.
+    
+    \item \textbf{Lập kế hoạch (Plan):} Xem trước các thay đổi dự kiến trên hạ tầng.
+    
+    \item \textbf{Triển khai (Apply):} Áp dụng các thay đổi để tạo hoặc cập nhật hạ tầng thực tế.
+\end{itemize}
+
+\section{Container và điều phối container}
+\subsection{Docker}
+
+Docker là một nền tảng mã nguồn mở hỗ trợ việc xây dựng, đóng gói, triển khai và quản lý ứng dụng thông qua công nghệ container \cite{docker_overview}. Container là một đơn vị thực thi tiêu chuẩn, đóng gói ứng dụng cùng với toàn bộ mã nguồn, thư viện, thành phần phụ thuộc và cấu hình cần thiết để ứng dụng có thể hoạt động nhất quán trên nhiều môi trường khác nhau.
+
+Bằng cách sử dụng container, Docker giúp tách biệt ứng dụng khỏi hạ tầng bên dưới, tạo điều kiện cho việc phát triển, kiểm thử và triển khai phần mềm trở nên linh hoạt và hiệu quả hơn. Các ứng dụng được đóng gói trong container có thể được triển khai nhanh chóng trên nhiều nền tảng mà không cần thay đổi cấu hình môi trường. Ngoài ra, Docker còn hỗ trợ tự động hóa quy trình phân phối và triển khai phần mềm, góp phần rút ngắn thời gian từ giai đoạn phát triển đến khi ứng dụng được đưa vào môi trường sản xuất.
+
+Docker được xây dựng theo mô hình client-server. Trong đó, Docker Client tiếp nhận các lệnh từ người dùng và gửi yêu cầu đến Docker Daemon để thực hiện các tác vụ như xây dựng image, tạo và quản lý container. Hai thành phần này giao tiếp với nhau thông qua REST API, UNIX socket hoặc giao diện mạng. Bên cạnh đó, Docker Compose được sử dụng để quản lý các ứng dụng bao gồm nhiều container một cách thuận tiện và hiệu quả \cite{docker_overview}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.45]{img/docker-arch.png}
+\caption{Kiến trúc của Docker}
+\label{fig:docker-arch}
+\end{figure}
+
+Các thành phần của Docker có thể kể đến như sau:
+\begin{itemize}
+    \item \textbf{Docker Daemon (dockerd):} Là dịch vụ nền chịu trách nhiệm tiếp nhận các yêu cầu từ Docker API và quản lý các đối tượng Docker như image, container, network và volume. Docker Daemon thực hiện các tác vụ xây dựng image, khởi chạy container và điều phối các tài nguyên liên quan.
+
+    \item \textbf{Docker Client (docker):} Là giao diện dòng lệnh cho phép người dùng tương tác với Docker. Các lệnh như \texttt{docker build}, \texttt{docker run} hay \texttt{docker push} được gửi từ Docker Client đến Docker Daemon để thực thi.
+
+    \item \textbf{Docker Desktop:} Là bộ công cụ tích hợp dành cho Windows, Linux và macOS, cung cấp môi trường phát triển Docker hoàn chỉnh bao gồm Docker Daemon, Docker Client, Docker Compose và Kubernetes, giúp đơn giản hóa quá trình phát triển và kiểm thử ứng dụng container.
+
+    \item \textbf{Docker Registry:} Là nơi lưu trữ và phân phối Docker Image. Docker Hub là nơi lưu trữ phổ biến nhất, bên cạnh đó các tổ chức có thể xây dựng registry riêng để quản lý image nội bộ.
+
+    \item \textbf{Docker Image:} Là mẫu chỉ đọc (read-only template) chứa mã nguồn ứng dụng, thư viện, thành phần phụ thuộc và các cấu hình cần thiết để tạo container. Docker Image thường được xây dựng từ tệp \texttt{Dockerfile} và được lưu trữ trên các registry.
+
+    \item \textbf{Docker Container:} Là thực thể đang chạy của một Docker Image. Container cung cấp môi trường thực thi cô lập, cho phép ứng dụng hoạt động nhất quán trên nhiều nền tảng khác nhau. Container có thể được khởi tạo, dừng, xóa hoặc kết nối với các mạng và bộ nhớ lưu trữ theo nhu cầu.
+\end{itemize}
+
+\subsection{Kubernetes}
+
+Kubernetes - \ac{k8s} là một nền tảng điều phối container mã nguồn mở, hỗ trợ tự động hóa việc triển khai, quản lý và mở rộng các ứng dụng container trên cụm máy chủ. Với khả năng quản lý tài nguyên hiệu quả và hỗ trợ kiến trúc cloud-native, Kubernetes đã trở thành nền tảng tiêu chuẩn cho việc vận hành các ứng dụng hiện đại trên môi trường đám mây \cite{kubernetes_overview}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.45]{img/k8s-arch.png}
+\caption{Kiến trúc của Kubernetes}
+\label{fig:k8s-arch}
+\end{figure}
+
+Sơ đồ trong hình 2.14 trình bày một ví dụ về kiến trúc cho một cụm Kubernetes. Kiến trúc Kubernetes bao gồm hai nhóm thành phần chính là Control Plane và Worker Node. 
+
+\begin{itemize}
+    \item Control Plane chịu trách nhiệm quản lý toàn bộ cụm Kubernetes.
+        \begin{itemize}
+            \item \textbf{kube-apiserver:} Là cổng giao tiếp trung tâm của Kubernetes, cung cấp API cho người dùng và các thành phần khác tương tác với cụm Kubernetes.
+        
+            \item \textbf{etcd:} Là cơ sở dữ liệu dạng key-value phân tán, lưu trữ toàn bộ trạng thái và cấu hình của cụm Kubernetes.
+        
+            \item \textbf{kube-scheduler:} Chịu trách nhiệm lựa chọn node phù hợp để triển khai các Pod dựa trên tài nguyên sẵn có và các ràng buộc cấu hình.
+        
+            \item \textbf{kube-controller-manager:} Quản lý các controller nhằm duy trì trạng thái mong muốn của hệ thống, chẳng hạn như đảm bảo số lượng Pod hoặc xử lý các sự kiện liên quan đến node.
+        
+            \item \textbf{cloud-controller-manager:} Tích hợp Kubernetes với các dịch vụ của nhà cung cấp đám mây, hỗ trợ quản lý tài nguyên như Load Balancer, mạng và máy chủ.
+        \end{itemize}
+
+        
+    \item Worker Node đảm nhiệm việc vận hành các workload trên từng nút (node) trong cụm.
+        \begin{itemize}
+            \item \textbf{kubelet:} Là tác nhân chạy trên mỗi node, chịu trách nhiệm quản lý Pod và đảm bảo các container hoạt động đúng theo cấu hình được khai báo.
+        
+            \item \textbf{kube-proxy:} Quản lý các quy tắc mạng trên node, cho phép giao tiếp giữa các Pod và Service trong cụm Kubernetes.
+        
+            \item \textbf{Container Runtime:} Thành phần thực thi container, chịu trách nhiệm tải image, khởi chạy và quản lý vòng đời container. Một số runtime phổ biến bao gồm \texttt{containerd} và \texttt{CRI-O} \cite{kubernetes_overview}.
+        \end{itemize}
+\end{itemize}
+
+\subsection{GitOps}
+
+GitOps là một phương pháp hiện đại trong DevOps, trong đó Git repository được sử dụng làm nguồn tin cậy duy nhất (single source of truth) cho cả cấu hình hạ tầng và triển khai ứng dụng. Mọi thay đổi đối với hệ thống đều được quản lý thông qua các thao tác trên Git, từ đó đảm bảo tính nhất quán, khả năng truy vết và tái lập của hệ thống \cite{gitlab_gitops}.
+
+Trong khi DevOps là một triết lý và tập hợp các thực hành rộng hơn nhằm thúc đẩy sự hợp tác giữa phát triển và vận hành, đồng thời tự động hóa vòng đời phần mềm, GitOps tập trung cụ thể vào việc hiện thực hóa các nguyên tắc này thông qua quy trình làm việc dựa trên Git.
+
+GitOps thường được áp dụng hiệu quả trong các hệ thống sử dụng container và Kubernetes, do mô hình khai báo (declarative) của Kubernetes phù hợp với việc quản lý phiên bản thông qua Git. Điểm khác biệt chính giữa hai phương pháp là GitOps bắt buộc Git trở thành nguồn tin cậy duy nhất cho trạng thái triển khai, trong khi DevOps không ràng buộc một cơ chế quản lý trạng thái cụ thể và có thể sử dụng nhiều công cụ khác nhau.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.55]{img/gitops-arch.jpeg}
+\caption{Luồng làm việc của phương pháp GitOps}
+\label{fig:gitops}
+\end{figure}
+
+\subsubsection{ArgoCD}
+
+ArgoCD là một công cụ \ac{cd} mã nguồn mở dành cho Kubernetes, được xây dựng dựa trên nguyên tắc GitOps. ArgoCD tự động theo dõi và đồng bộ các cấu hình triển khai được lưu trữ trong Git repository với trạng thái của cụm Kubernetes, giúp đơn giản hóa việc triển khai, quản lý và cập nhật ứng dụng \cite{argocd_docs}.
+
+ArgoCD sử dụng Git repository làm nguồn tin cậy duy nhất để quản lý trạng thái triển khai của ứng dụng. Công cụ này hỗ trợ nhiều phương thức khai báo cấu hình, bao gồm:
+\begin{itemize}
+    \item Helm Chart.
+    \item Kustomize.
+    \item Jsonnet.
+    \item Kubernetes YAML/JSON Manifest.
+    \item Config Management Plugin.
+\end{itemize}
+
+ArgoCD liên tục giám sát Git repository và tự động đồng bộ các thay đổi lên cụm Kubernetes. Việc triển khai có thể theo dõi các branch, tag hoặc Git commit cụ thể, giúp tăng cường khả năng tự động hóa, truy vết và quản lý phiên bản trong môi trường Kubernetes \cite{argocd_docs}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.55]{img/argocd-arch.png}
+\caption{Kiến trúc của ArgoCD}
+\label{fig:argocd}
+\end{figure}
+
+\subsubsection{Helm}
+
+Helm là một công cụ quản lý gói (package manager) dành cho Kubernetes, được sử dụng để đơn giản hóa quá trình triển khai, cấu hình và quản lý các ứng dụng trên cụm Kubernetes. Helm cho phép đóng gói các tài nguyên Kubernetes dưới dạng các Helm Chart, giúp chuẩn hóa quy trình triển khai, tăng khả năng tái sử dụng cấu hình và giảm độ phức tạp khi quản lý các ứng dụng có nhiều thành phần \cite{helm_docs}.
+
+Một Helm Chart bao gồm tập hợp các file mô tả một nhóm tài nguyên Kubernetes có liên quan với nhau (như Deployment, Service, ConfigMap, Ingress...), được viết dưới dạng template kết hợp với các giá trị cấu hình mặc định và thông tin metadata. Nhờ đó, một ứng dụng phức tạp gồm nhiều tài nguyên Kubernetes có thể được định nghĩa, đóng gói, cài đặt, cập nhật hoặc gỡ bỏ như một đơn vị thống nhất, đồng thời cho phép tùy biến cấu hình cho từng môi trường triển khai.
+
+\section{Điện toán đám mây}
+\subsection{Định nghĩa}
+Điện toán đám mây là việc cung cấp các tài nguyên điện toán (như lưu trữ và cơ sở hạ tầng) theo nhu cầu của người sử dụng, dưới dạng dịch vụ qua Internet. Nó loại bỏ nhu cầu cá nhân và doanh nghiệp phải tự quản lý các tài nguyên vật lý, và chỉ trả tiền cho những gì họ sử dụng \cite{google_cloud_computing}.
+
+Các mô hình dịch vụ điện toán đám mây thường được phân thành ba nhóm chính, tạo thành nền tảng của kiến trúc điện toán đám mây hiện đại:
+
+\begin{itemize}
+    \item \textbf{\ac{saas}:} Cung cấp các ứng dụng phần mềm hoàn chỉnh thông qua Internet. Người dùng có thể truy cập và sử dụng dịch vụ trực tiếp thông qua trình duyệt web mà không cần cài đặt hoặc quản lý hạ tầng bên dưới. Một số ví dụ phổ biến bao gồm Gmail, Microsoft 365.
+
+    \item \textbf{\ac{paas}:} Cung cấp môi trường phát triển và triển khai ứng dụng theo yêu cầu, cho phép lập trình viên tập trung vào việc xây dựng và vận hành ứng dụng mà không cần quản lý hạ tầng phần cứng hoặc hệ điều hành.
+
+    \item \textbf{\ac{iaas}:} Cung cấp các tài nguyên hạ tầng cơ bản như máy chủ ảo, lưu trữ và mạng dưới dạng dịch vụ. Người dùng có toàn quyền cấu hình và quản lý môi trường của mình, đồng thời chỉ sử dụng và thanh toán cho các tài nguyên cần thiết. Các dịch vụ tiêu biểu bao gồm Amazon EC2 và Google Compute Engine \cite{google_cloud_computing}.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.55]{img/iaas-paas-saas.png}
+\caption{Mô hình dịch vụ điện toán đám mây}
+\label{fig:iaas-paas-saas}
+\end{figure}
+
+Các mô hình triển khai điện toán đám mây thường được phân thành ba loại chính:
+
+\begin{itemize}
+    \item \textbf{Public Cloud:} Là mô hình đám mây được cung cấp và vận hành bởi các nhà cung cấp dịch vụ bên thứ ba. Người dùng có thể truy cập các tài nguyên tính toán, lưu trữ và mạng thông qua Internet theo nhu cầu sử dụng mà không cần đầu tư hoặc quản lý hạ tầng vật lý.
+
+    \item \textbf{Private Cloud:} Là mô hình đám mây được xây dựng và quản lý bởi một tổ chức duy nhất, thường được triển khai trên hạ tầng nội bộ . Mô hình này cung cấp khả năng kiểm soát, bảo mật và quản lý dữ liệu cao hơn so với Public Cloud.
+
+    \item \textbf{Hybrid Cloud:} Là mô hình kết hợp giữa Public Cloud và Private Cloud, cho phép tổ chức tận dụng khả năng mở rộng và tính linh hoạt của Public Cloud trong khi vẫn duy trì các yêu cầu về bảo mật, tuân thủ và quản lý dữ liệu của Private Cloud \cite{google_cloud_computing}.
+\end{itemize}
+
+\subsection{Amazon Web Services}
+
+\ac{aws} cung cấp một loạt các sản phẩm dựa trên điện toán đám mây ở phạm vi toàn cầu, bao gồm máy chủ, lưu trữ, cơ sở dữ liệu, các công cụ phân tích, mạng, di động, công cụ phát triển, công cụ quản lý, \ac{iot}, bảo mật và các ứng dụng doanh nghiệp: theo yêu cầu, có sẵn trong vài giây, với mô hình định giá trả theo mức sử dụng với hơn 200 dịch vụ khác nhau \cite{aws_overview}.
+
+\section{Giám sát hệ thống và trực quan hóa dữ liệu}
+\subsection{Định nghĩa}
+Giám sát hệ thống và trực quan hóa dữ liệu là quy trình thu thập các chỉ số hiệu năng và chuyển đổi dữ liệu thô thành các bảng biểu, đồ thị trực quan nhằm giúp cho các nhà phát triển dẽ dàng theo dõi hạ tầng. Công việc này đóng vai trò quan trọng trong việc phát hiện sớm các sự cố không mong muốn, đánh giá khả năng mở rộng và hỗ trợ tối ưu tài nguyên
+
+\subsection{Prometheus}
+Prometheus là một bộ công cụ giám sát và cảnh báo mã nguồn mở được thiết kế cho các hệ thống cloud-native. Prometheus thu thập và lưu trữ các chỉ số giám sát metrics dưới dạng dữ liệu chuỗi thời gian (time-series data). Cơ chế này cho phép theo dõi liên tục trạng thái và hiệu năng của hệ thống, chẳng hạn như mức sử dụng CPU, bộ nhớ, lưu lượng mạng hoặc số lượng yêu cầu xử lý theo thời gian thực \cite{prometheus_overview}.
+
+Prometheus được xây dựng theo kiến trúc gồm nhiều thành phần khác nhau, trong đó một số thành phần là tùy chọn tùy theo nhu cầu triển khai. Các thành phần chính của hệ sinh thái Prometheus bao gồm:
+
+\begin{itemize}
+    \item \textbf{Prometheus Server:} Thành phần trung tâm chịu trách nhiệm thu thập, lưu trữ và quản lý dữ liệu chuỗi thời gian từ các nguồn giám sát.
+
+    \item \textbf{Client Libraries:} Các thư viện được tích hợp vào ứng dụng nhằm thu thập và xuất các chỉ số giám sát metrics phục vụ cho Prometheus.
+
+    \item \textbf{Pushgateway:} Hỗ trợ thu thập chỉ số từ các tác vụ ngắn hạn (short-lived jobs) không thể được Prometheus thu thập trực tiếp theo cơ chế pull.
+
+    \item \textbf{Exporters:} Các thành phần trung gian dùng để thu thập và chuyển đổi chỉ số từ các hệ thống hoặc dịch vụ bên ngoài như HAProxy, MySQL, PostgreSQL và các ứng dụng khác sang định dạng mà Prometheus có thể xử lý.
+
+    \item \textbf{Alertmanager:} Thành phần tiếp nhận và xử lý các cảnh báo được tạo bởi Prometheus, hỗ trợ gửi thông báo đến các kênh như email, Slack hoặc các hệ thống quản lý sự cố.
+
+    \item \textbf{Support Tools:} Các công cụ hỗ trợ cho việc truy vấn, trực quan hóa, cấu hình và quản lý hệ thống giám sát Prometheus \cite{prometheus_overview}.
+\end{itemize}
+
+Phần lớn các thành phần của Prometheus được phát triển bằng ngôn ngữ Go, cho phép triển khai dưới dạng các tệp thực thi độc lập, giúp đơn giản hóa quá trình cài đặt và vận hành trong môi trường cloud-native.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.45]{img/prometheus-arch.png}
+\caption{Kiến trúc của Prometheus}
+\label{fig:prometheus-arch}
+\end{figure}
+
+\subsection{Grafana}
+Bảng điều khiển Grafana là một tập hợp gồm một hoặc nhiều bảng cung cấp thông tin tổng quan về các thông tin liên quan. Các bảng này là khối xây dựng cơ bản trong bảng điều khiển Grafana, và chúng được tạo ra bằng cách sử dụng các thành phần truy vấn và chuyển đổi dữ liệu thô từ nguồn dữ liệu thành biểu đồ, đồ thị và các hình ảnh trực quan khác \cite{grafana_visualize}.
+
+Nguồn dữ liệu có thể là cơ sở dữ liệu SQL, Grafana Loki, Grafana Mimir, hoặc API dựa trên JSON. Thậm chí nó có thể là một tệp CSV cơ bản. Truy vấn cho phép chúng ta thu hẹp toàn bộ dữ liệu của mình xuống một tập dữ liệu cụ thể, cung cấp hình ảnh trực quan dễ quản lý hơn.
+
+\section{Tích hợp và triển khai liên tục}
+\subsection{Định nghĩa}
+
+tích hợp liên tục và triển khai liên tục - \ac{cicd}, là tập hợp các bước nhằm tự động hóa quá trình xây dựng, kiểm thử và triển khai phần mềm. Trong đó, \ac{ci} tập trung vào việc thường xuyên tích hợp các thay đổi mã nguồn vào kho lưu trữ chung, kết hợp với các quy trình kiểm thử tự động để phát hiện sớm lỗi phát sinh. \ac{cd} mở rộng quá trình này bằng cách tự động triển khai các phiên bản phần mềm đã vượt qua kiểm thử lên môi trường cuối cùng, giúp giảm thời gian phát hành, nâng cao chất lượng phần mềm và đảm bảo tính nhất quán trong quá trình vận hành.
+
+\subsection{GitHub Actions}
+
+GitHub Actions là một nền tảng tự động hóa quy trình làm việc tích hợp trực tiếp trong GitHub, hỗ trợ triển khai các pipeline \ac{cicd} hiện đại. Công cụ này cho phép nhà phát triển tự động hóa các tác vụ như xây dựng (build), kiểm thử (test) và triển khai (deploy) ứng dụng ngay trong hệ sinh thái GitHub, giúp đơn giản hóa quy trình phát triển phần mềm và tăng tốc độ phát hành sản phẩm \cite{github_actions}.
+
+Ngoài ra, GitHub Actions còn hỗ trợ tùy biến các workflow liên quan đến quản lý mã nguồn như review code, quản lý nhánh và phân loại issue, từ đó nâng cao hiệu quả cộng tác trong quá trình phát triển phần mềm.
+
+GitHub Actions có kiến trúc phân cấp rõ ràng, trong đó mỗi workflow được xây dựng theo một luồng thực thi tự động hóa cụ thể, bao gồm các thành phần chính: event, workflow, job, step và action \cite{github_actions}.
+
+\begin{itemize}
+    \item \textbf{Event:} Là sự kiện kích hoạt workflow, ví dụ như thao tác push, tạo pull request, lịch chạy định kỳ (schedule) hoặc kích hoạt thủ công (workflow\_dispatch).
+
+    \item \textbf{Workflow:} Là đơn vị cấu hình tự động hóa chính, được định nghĩa dưới dạng tệp YAML trong thư mục .github/workflows/, đóng vai trò mô tả toàn bộ quy trình \ac{cicd}.
+
+    \item \textbf{Job:} Là tập hợp các bước thực thi trong workflow. Các job có thể chạy song song theo mặc định hoặc được cấu hình phụ thuộc lẫn nhau để đảm bảo thứ tự thực thi.
+
+    \item \textbf{Runner:} Là môi trường thực thi các job. GitHub cung cấp GitHub-hosted runners (máy ảo được quản lý sẵn) hoặc self-hosted runners (máy chủ do người dùng tự quản lý).
+
+    \item \textbf{Step:} Là từng tác vụ cụ thể trong một job, ví dụ như cài đặt môi trường hoặc chạy lệnh build.
+
+    \item \textbf{Action:} Là các thành phần tái sử dụng được định nghĩa sẵn, giúp đơn giản hóa các tác vụ phổ biến như cài đặt runtime, đăng nhập Docker hoặc triển khai ứng dụng.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[scale=0.65]{img/github-actions.png}
+\caption{Kiến trúc của GitHub Actions}
+\label{fig:github-actions}
+\end{figure}
+
+\subsection{Argo Workflows}
+Argo Workflows là một công cụ điều phối workflow mã nguồn mở, được thiết kế theo hướng container-native để thực thi và quản lý các tác vụ song song trên Kubernetes. Argo Workflows được triển khai dưới dạng một \ac{crd} trong Kubernetes, cho phép định nghĩa và vận hành các workflow trực tiếp trên nền tảng này \cite{argo_workflows}.
+
+\begin{itemize}
+    \item Mỗi bước trong workflow được thực thi dưới dạng một container độc lập, giúp đảm bảo tính cô lập và khả năng tái lập của quá trình chạy.
+    
+    \item Workflow có thể được mô hình hóa dưới dạng chuỗi tác vụ tuần tự hoặc đồ thị phụ thuộc không chu trình - \ac{dag}, cho phép biểu diễn các quan hệ phụ thuộc phức tạp giữa các bước xử lý.
+    
+    \item Hỗ trợ chạy các tác vụ tính toán nặng như huấn luyện mô hình hoặc xử lý dữ liệu lớn một cách hiệu quả nhờ khả năng song song hóa trên Kubernetes.
+    
+    \item Cho phép triển khai các pipeline \ac{cicd} trực tiếp trên Kubernetes mà không cần phụ thuộc vào các hệ thống điều phối bên ngoài phức tạp.
+\end{itemize}
+
+\section{Quét bảo mật}
+\subsection{Định nghĩa}
+
+Quét bảo mật là quá trình tự động kiểm tra và phát hiện các lỗ hổng bảo mật trong mã nguồn, thư viện phụ thuộc, Docker image và cấu hình hạ tầng. Mục tiêu của quét bảo mật là phát hiện sớm các rủi ro tiềm ẩn trước khi hệ thống được triển khai vào môi trường thực tế, từ đó giảm thiểu nguy cơ khai thác và tấn công từ tin tặc.
+
+Trong các hệ thống \ac{cicd} hiện đại, quét bảo mật thường được tích hợp vào pipeline để thực hiện các bước kiểm tra như phân tích mã nguồn tĩnh (\ac{sast}), phân tích phụ thuộc (dependency scanning) và quét Docker image. Điều này giúp đảm bảo rằng các phiên bản phần mềm được triển khai đáp ứng các tiêu chuẩn an toàn và bảo mật cần thiết.
+
+\subsection{Checkov}
+Checkov là một công cụ phân tích mã tĩnh dùng để quét các tệp cơ sở hạ tầng dưới dạng mã nhằm tìm kiếm các lỗi cấu hình có thể dẫn đến các vấn đề về bảo mật hoặc tuân thủ. Checkov bao gồm hơn 750 chính sách được định sẵn để kiểm tra các vấn đề cấu hình sai phổ biến. Checkov cũng hỗ trợ việc tạo và đóng góp các chính sách tùy chỉnh \cite{checkov}.
+
+Công cụ này hỗ trợ nhiều loại định nghĩa hạ tầng khác nhau, bao gồm:
+
+\begin{itemize}
+    \item \textbf{Terraform:} Hỗ trợ các nền tảng cloud như AWS, Google Cloud Platform (GCP), Microsoft Azure và Oracle Cloud Infrastructure (OCI).
+    
+    \item \textbf{CloudFormation:} Bao gồm cả AWS Serverless Application Model (SAM).
+    
+    \item \textbf{Azure Resource Manager (ARM):} Mẫu triển khai tài nguyên trên nền tảng Azure.
+    
+    \item \textbf{Serverless Framework:} Hỗ trợ quét các cấu hình trong môi trường serverless.
+    
+    \item \textbf{Helm Charts:} Kiểm tra các cấu hình triển khai ứng dụng trên Kubernetes.
+    
+    \item \textbf{Kubernetes Manifests:} Phân tích các tệp cấu hình YAML của Kubernetes nhằm phát hiện các vấn đề bảo mật.
+    
+    \item \textbf{Docker:} Kiểm tra Dockerfile để phát hiện các cấu hình không an toàn trong quá trình xây dựng container.
+\end{itemize}
+
+\subsection{Trivy}
+
+Trivy là một công cụ quét bảo mật toàn diện, mã nguồn mở được phát triển bởi Aqua Security. Nó được thiết kế để xác định các lỗ hổng, cấu hình sai, thông tin bí mật và giấy phép phần mềm trên các Docker Image, hệ thống tệp, kho lưu trữ Git, cụm Kubernetes và các tệp Cơ sở hạ tầng dưới dạng mã \cite{trivy}
+
+Công cụ này bao gồm các chức năng chính như sau:
+
+\begin{itemize}
+    \item \textbf{Vulnerability Scanning:} Phát hiện các lỗ hổng bảo mật đã biết (\ac{cve}) trong các gói hệ điều hành cũng như các thư viện phụ thuộc của ứng dụng.
+
+    \item \textbf{Secret Scanning:} Phát hiện các thông tin nhạy cảm được mã hóa cứng trong mã nguồn như mật khẩu, token hoặc \ac{api} key.
+
+    \item \textbf{Misconfiguration Scanning:} Phân tích các tệp \ac{iac} như Terraform, Kubernetes manifests hoặc Dockerfile để phát hiện các cấu hình không tuân thủ các quy tắc về bảo mật.
+
+    \item \textbf{License Compliance:} Kiểm tra các vấn đề liên quan đến tuân thủ giấy phép phần mềm trong các dependency.
+\end{itemize}
+
+\section{Cloudflare}
+
+Trong bối cảnh chuyển đổi số hiện nay, các hoạt động trực tuyến đã trở thành một yếu tố quan trọng đối với các doanh nghiệp, tổ chức và cá nhân. Điều này đặt ra yêu cầu các website và ứng dụng phải đảm bảo hiệu năng cao, tính bảo mật và độ tin cậy trong quá trình cung cấp dịch vụ, nhằm đáp ứng nhu cầu truy cập ngày càng tăng của người dùng.
+
+Từ nhu cầu đó, Cloudflare đã xuất hiện như một giải pháp mang đến sự tin cậy. Cloudflare là một nền tảng cung cấp các dịch vụ tối ưu hiệu năng và bảo mật cho website cũng như các ứng dụng trực tuyến. Hệ thống hoạt động dựa trên mạng phân phối nội dung - \ac{cdn}, cho phép phân phối dữ liệu thông qua nhiều máy chủ đặt tại các vị trí địa lý khác nhau trên toàn cầu. Nhờ đó, giúp giảm độ trễ và cải thiện tốc độ tải trang \cite{cloudflare_what_is}.
+
+Bên cạnh khả năng tăng tốc độ truy cập, Cloudflare còn cung cấp các cơ chế bảo vệ trước các mối đe dọa an ninh mạng như tấn công từ chối dịch vụ phân tán - \ac{ddos}, đồng thời hỗ trợ các tính năng như quản lý \ac{dns}, mã hóa \ac{ssltls} và giám sát lưu lượng truy cập nhằm nâng cao tính bảo mật và độ tin cậy của hệ thống \cite{cloudflare_what_is}.
+
+\section{Quản lý vòng đời của mô hình học máy}
+\subsection{Định nghĩa}
+Trong môi trường học máy hiện đại, việc quản lý toàn bộ vòng đời của mô hình học máy là một nhiệm vụ phức tạp và vô cùng thử thách. Từ việc thu thập dữ liệu, huấn luyện mô hình, thử nghiệm và đánh giá, cho đến việc triển khai mô hình vào môi trường thực tế, tất cả các bước này đều yêu cầu các công cụ mạnh mẽ để theo dõi, kiểm soát và tối ưu hóa. Một trong những công cụ nổi bật giúp quản lý quá trình này là MLflow.
+
+\subsection{MLflow}
+MLflow là một nền tảng mã nguồn mở hỗ trợ quản lý toàn bộ vòng đời của mô hình học máy, từ giai đoạn thử nghiệm, huấn luyện đến triển khai và giám sát. Công cụ này cung cấp các chức năng quan trọng như theo dõi thí nghiệm (Experiment Tracking), quản lý phiên bản mô hình (Model Versioning), triển khai mô hình (Model Deployment) và giám sát hiệu năng mô hình trong môi trường thực tế \cite{mlflow_docs}.
+
+MLflow hỗ trợ cả các mô hình học máy truyền thống và các mô hình học sâu, cho phép tích hợp với nhiều thư viện phổ biến như scikit-learn, TensorFlow và PyTorch. Nhờ khả năng quản lý tập trung các thông tin liên quan đến quá trình huấn luyện và vận hành mô hình, MLflow giúp nâng cao tính tái lập, khả năng mở rộng và độ tin cậy của các hệ thống học máy \cite{mlflow_docs}.
+
+\section{Model serving}
+\subsection{Định nghĩa}
+
+Model serving là công việc chuyển đổi một mô hình đã được huấn luyện tĩnh thành một thành phần hệ thống có thể sử dụng được, tương tác với các ứng dụng hoặc người dùng. Nó cho phép các mô hình xử lý dữ liệu đầu vào và trả về dự đoán, phân loại hoặc các kết quả đầu ra khác dựa trên các mẫu đã học được trong các tham số của mô hình. Điều này thường được thực hiện thông qua \ac{api}, pipeline hoặc hệ thống xử lý hàng loạt, giúp mô hình có thể truy cập được cho các ứng dụng thực tế và quy trình làm việc kinh doanh.
+
+\subsection{KServe}
+
+KServe là một nền tảng suy luận mô hình cloud-native trên Kubernetes, được phát triển nhằm đơn giản hóa việc triển khai và vận hành các mô hình học máy trong môi trường thực tế \cite{kserve2024}. Nền tảng này hỗ trợ nhiều loại mô hình khác nhau, từ các mô hình học máy truyền thống đến các mô hình \ac{ai} tạo sinh, đồng thời cung cấp cơ chế quản lý, mở rộng và phục vụ mô hình theo tiêu chuẩn Kubernetes \cite{kserve2024}.
+
+Các thành phần chính của KServe bao gồm:
+
+\begin{itemize}
+    \item \textbf{ModelServer:} Là thành phần cốt lõi chịu trách nhiệm tiếp nhận và xử lý các yêu cầu suy luận (inference requests) đối với các mô hình đã được triển khai. 
+
+    \item \textbf{ServingRuntime và ClusterServingRuntime:} Là các \ac{crds} dùng để định nghĩa môi trường thực thi cho mô hình. KServe cung cấp sẵn nhiều runtime hỗ trợ các framework phổ biến như TensorFlow, PyTorch, Scikit-learn và XGBoost.
+
+    \item \textbf{Storage Initializer:} Thành phần chịu trách nhiệm tải các tệp mô hình từ nguồn lưu trữ (ví dụ: S3, MinIO hoặc \ac{gcs}) về môi trường thực thi trước khi dịch vụ suy luận được khởi động, đảm bảo mô hình luôn sẵn sàng phục vụ các yêu cầu dự đoán.
+\end{itemize}
+
+KServe hỗ trợ nhiều phương thức triển khai khác nhau nhằm đáp ứng các nhu cầu vận hành đa dạng \cite{kserve2024}:
+
+\begin{itemize}
+    \item \textbf{Standard Kubernetes Installation:} Triển khai trực tiếp trên Kubernetes, phù hợp với phần lớn các hệ thống thực tế nhờ kiến trúc đơn giản và dễ quản lý. Tuy nhiên, chế độ này không hỗ trợ các tính năng serverless.
+
+    \item \textbf{Knative Installation:} Tích hợp với Knative để cung cấp khả năng triển khai serverless, hỗ trợ tự động mở rộng tài nguyên và cơ chế scale-to-zero khi không có yêu cầu suy luận.
+
+    \item \textbf{ModelMesh Installation:} Được thiết kế cho các hệ thống phục vụ số lượng lớn mô hình với tần suất cập nhật cao. ModelMesh tối ưu việc sử dụng tài nguyên và cho phép quản lý hiệu quả hàng nghìn mô hình trên cùng một cụm Kubernetes.
+\end{itemize}

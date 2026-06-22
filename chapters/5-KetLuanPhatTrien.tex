@@ -1,0 +1,53 @@
+
+\section{Kết luận}
+Đề tài đã đạt được các kết quả chính sau:
+
+\begin{itemize}
+    \item \textbf{Xây dựng được mô hình học sâu đa phương thức}: hệ thống có kết quả đạt F1 Malignant = 0.3488 - cao nhất trong 6 mô hình so sánh. Recall = 0.6203 vượt ràng buộc lâm sàng min\_recall = 0.60.
+
+    \item \textbf{Chiến lược xử lý imbalance hiệu quả}: kết hợp 3 tầng (Oversampling + Class Weight $\times$1.2 + Focal Loss) giải quyết mất cân bằng 1019:1 mà không gây triple-penalty bias. Threshold Tuning tại $\theta^*$ = 0.60 tối ưu hóa F1 đồng thời đảm bảo Recall.
+
+    \item  \textbf{\ac{xai} có giá trị lâm sàng}: Grad-CAM xác nhận mô hình tập trung đúng vùng tổn thương. SHAP chỉ ra đặc trưng TBP và tuổi là yếu tố quan trọng nhất - nhất quán với kiến thức da liễu học. Cả hai công cụ nhất quán về hướng quyết định, đảm bảo độ tin cậy lâm sàng.
+
+    \item \textbf{Hệ thống giám sát Data Drift}: hoạt động ổn định với các kết quả sau: PSI < 0.10 trên toàn bộ đặc trưng tabular, KS-test phát hiện drift pixel nhẹ trên ảnh.
+
+    \item \textbf{Kiến trúc MLOps}: hoàn thành triển khai hạ tầng ổn định, đảm bảo tính sẵn sàng cao, có khả năng truy vết và đảm bảo tự động huấn luyện trên nền tảng điều phối.
+\end{itemize}
+
+
+\section{Hạn chế}
+\label{sec:limitations}
+
+\begin{itemize}
+    \item \textbf{Quy mô dữ liệu}: chỉ sử dụng tập dư liệu nhỏ 10.393 mẫu trên tổng 401.059 mẫu (2.6\%). Kết quả cần được kiểm chứng trên toàn bộ dataset để đánh giá khả năng tổng quát hóa thực sự.
+    
+    \item \textbf{pAUC chưa đạt mục tiêu}: pAUC $\approx$0.080 (sau chuẩn hóa) chưa đạt ngưỡng $\geq$0.15 của kịch bản sàng lọc cộng đồng. AUC-ROC = 0.892 và F1 = 0.3488 cho thấy tiềm năng lớn cần khai thác.
+    
+    \item \textbf{Recall Malignant = 62\%}: còn 30 ca Malignant bị bỏ sót (FN) trên tập Test. Trong môi trường lâm sàng thực tế, con số này cần tiếp tục cải thiện.
+    
+    \item \textbf{Chưa thử nghiệm trên dữ liệu ngoài ISIC}: tính tổng quát hóa khi áp dụng cho dữ liệu từ các thiết bị chụp khác hoặc cơ sở y tế khác chưa được đánh giá.
+    
+    \item \textbf{Data drift}: chức năng này chỉ mới áp dụng ở môi trường cục bộ, chưa được đưa lên hạ tầng \ac{mlops}. 
+
+    \item \textbf{Chưa xây dựng cơ chế học liên tục}: hệ thống hiện tại mới hỗ trợ tự động hóa quy trình huấn luyện, đánh giá và triển khai mô hình dựa trên dữ liệu đã được chuẩn bị trước. Cần xây dựng cơ chế học liên tục để tự động phát hiện dữ liệu mới, tái huấn luyện mô hình và cập nhật phiên bản mô hình đang phục vụ. 
+    
+\end{itemize}
+
+\section{Hướng phát triển}
+\label{sec:future_work}
+
+\begin{itemize}
+    \item \textbf{Mở rộng dữ liệu}: Huấn luyện trên toàn bộ 401.059 mẫu \ac {isic} 2024 với hạ tầng phân tán, dự kiến cải thiện đáng kể pAUC và Recall.
+    
+    \item \textbf{Nâng cấp backbone}: Thử nghiệm EfficientNetB4/B5, EfficientNetV2, hoặc Vision Transformer (ViT) cho nhánh ảnh, có thể cải thiện chất lượng đặc trưng hình ảnh.
+    
+    \item \textbf{Cơ chế Attention cho Fusion}: Thay Concatenate đơn giản bằng Cross-Modal Attention hoặc Transformer-based Fusion để mô hình học tương tác động giữa hai modality - theo hướng của Ping et al.\ \cite{ping2025lung}.
+    
+    \item \textbf{Cải thiện xử lý mất cân bằng}: Tích hợp Mixup augmentation, CutMix, Asymmetric Loss, hoặc GAN-based oversampling để tạo mẫu Malignant tổng hợp chất lượng cao.
+    
+    \item \textbf{Đánh giá lâm sàng thực tế}: Hợp tác với cơ sở y tế để thu thập dữ liệu thực tế, đánh giá prospectively trên bệnh nhân Việt Nam - điều chỉnh mô hình cho phù hợp với đặc điểm da liễu người Việt.
+
+    \item \textbf{Xây dựng pipeline học liên tục}: tự động cập nhật mô hình khi xuất hiện dữ liệu mới hoặc khi chất lượng mô hình suy giảm.
+    
+    \item \textbf{Federated Learning}: Huấn luyện phân tán bảo vệ quyền riêng tư bệnh nhân giữa nhiều bệnh viện, theo hướng của \cite{iqbal2025tensorized}.
+\end{itemize}
